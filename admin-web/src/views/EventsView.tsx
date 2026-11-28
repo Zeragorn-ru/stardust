@@ -1,25 +1,31 @@
-// EventsView — единый журнал событий сервера (admin-v2, этап 3).
+// EventsView — единый журнал событий сервера (объединение старого «Логов»
+// и нового «Журнала»).
 //
-// Данные — getServerLogs (сводки за последние 30 дней, лимит 500).
-// Фильтры клиентские: API умеет только «срез 30 дней», поэтому окно времени,
-// тип события и игрок фильтруются на месте.
+// От нового журнала: фильтры (тип/игрок/период, клиентские — API умеет
+// только «срез 30 дней», лимит 500) и компактная таблица с AI-бейджами.
+// От старых «Логов»: клик по строке открывает детали события (AI-разбор,
+// связанные файлы, разрешение сторонних модов), автообновление раз в 30 с
+// с остановкой на скрытой вкладке, кнопка «Обновить», deep-link ?type=.
 //
 // AI-анализ крашей: в сводках (ServerLogSummary) aiStatus нет — он есть
-// только в полной записи (getServerLog). Поэтому для краш-записей докачиваем
-// детали и держим статус/вердикт в отдельной карте по id. «Разобрать AI»
-// вызывает analyzeServerLog и обновляет карту по ответу.
+// только в полной записи (getServerLog). Поэтому для краш-записей
+// докачиваем детали и держим статус/вердикт в карте по id.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api, ApiError } from "../api";
 import type { CrashAiAnalysis, ServerLogSummary } from "../types";
 import { LogTable, SectionCard, Segmented, Select } from "../ui/kit";
 import type { LogRow } from "../ui/kit";
+import { IconSync } from "../ui/icons";
+import { LogDetailsModal } from "./LogDetails";
 
 type EventTypeFilter = "all" | "join" | "quit" | "client_crash" | "server_crash" | "external_mods";
 type TimeFilter = "24h" | "7d" | "30d" | "all";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+const REFRESH_MS = 30_000;
 
 const TIME_OPTIONS: { value: TimeFilter; label: string; hint?: string }[] = [
   { value: "24h", label: "24 часа" },
@@ -79,12 +85,85 @@ interface CrashInfo {
 
 export function EventsView() {
   const [logs, setLogs] = useState<ServerLogSummary[] | null>(null);
+  const [averageOnline, setAverageOnline] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Любой запрос списка в полёте: первый, ручной или фоновый.
+  const [refreshing, setRefreshing] = useState(false);
+  const inFlight = useRef(false);
 
-  const [typeFilter, setTypeFilter] = useState<EventTypeFilter>("all");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("7d");
   const [playerFilter, setPlayerFilter] = useState("");
+
+  // Deep-link ?type=external_mods (сюда ведёт ссылка из «Внешних модов»):
+  // фильтр живёт в query, ссылкой можно поделиться.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const typeFilter = parseTypeFilter(searchParams.get("type"));
+
+  const setTypeFilter = useCallback(
+    (value: EventTypeFilter) => {
+      setSearchParams((params) => {
+        if (value === "all") params.delete("type");
+        else params.set("type", value);
+        return params;
+      });
+    },
+    [setSearchParams],
+  );
+
+  const load = useCallback(async () => {
+    // Защита от наложения запросов: фоновый интервал, возврат на вкладку и
+    // ручное «Обновить» могут сработать подряд — второй запрос не стартует,
+    // пока идёт первый, иначе поздний ответ перетёр бы свежий.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setRefreshing(true);
+    try {
+      const response = await api.getServerLogs();
+      setLogs(response.logs);
+      setAverageOnline(response.averageOnline);
+      // Ошибку сбрасываем только после успеха: иначе при неудачном фоне
+      // список мигнул бы пустым состоянием между повторами.
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Нет соединения с сервером");
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  // Автообновление раз в 30 секунд. Скрытая вкладка не опрашивается:
+  // таймер останавливается по visibilitychange, а при возвращении журнал
+  // подтягивается сразу, чтобы не показывать устаревшее.
+  useEffect(() => {
+    let timer: number | undefined;
+    const stop = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const start = () => {
+      if (timer === undefined) timer = window.setInterval(() => void load(), REFRESH_MS);
+    };
+    function onVisibility() {
+      if (document.hidden) stop();
+      else {
+        void load();
+        start();
+      }
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    if (!document.hidden) start();
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load]);
 
   // AI-статусы крашей: id записи → статус/вердикт. Грузятся после основного
   // списка, только для краш-записей.
@@ -92,29 +171,6 @@ export function EventsView() {
   const [analyzing, setAnalyzing] = useState<Record<number, boolean>>({});
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    api
-      .getServerLogs()
-      .then((response) => {
-        if (!alive) return;
-        setLogs(response.logs);
-      })
-      .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : "Не удалось загрузить журнал");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Докачка деталей крашей: сводка не несёт aiStatus, берём его из полной
-  // записи. Не валим список, если детали не получились — просто нет бейджа.
   useEffect(() => {
     if (!logs) return;
     let alive = true;
@@ -171,6 +227,10 @@ export function EventsView() {
     [],
   );
 
+  // Детали события: клик по строке таблицы открывает модалку (AI-разбор,
+  // файлы краша, разрешение сторонних модов).
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+
   const rows: LogRow[] = filtered.map((entry) => {
     const meta = eventTypeMeta(entry.eventType);
     const info = isCrash(entry.eventType) ? crashInfo[entry.id] : undefined;
@@ -185,15 +245,23 @@ export function EventsView() {
 
   return (
     <div className="kit-events">
+      {typeof averageOnline === "number" && (
+        <div className="kit-events--average">
+          <span className="kit-events-average-value">{averageOnline.toFixed(1)}</span>
+          <span className="muted">средний онлайн за всё время</span>
+        </div>
+      )}
       <SectionCard
         title="События сервера"
-        subtitle={
-          logs
-            ? `Записей за 30 дней: ${logs.length} · показано: ${filtered.length}`
-            : undefined
-        }
+        subtitle={logs ? `Записей за 30 дней: ${logs.length} · показано: ${filtered.length}` : undefined}
         loading={loading}
-        error={error}
+        error={Boolean(error) && !logs ? error : null}
+        actions={
+          <button type="button" className="kit-button" onClick={() => void load()} disabled={loading || refreshing}>
+            <IconSync size={14} className={refreshing ? "spin" : ""} />
+            {refreshing ? "Обновление…" : "Обновить"}
+          </button>
+        }
       >
         <div className="kit-events-filters">
           <Select<EventTypeFilter>
@@ -217,9 +285,14 @@ export function EventsView() {
             <Segmented<TimeFilter> value={timeFilter} onChange={setTimeFilter} options={TIME_OPTIONS} ariaLabel="Период" />
           </div>
         </div>
+        {/* Фоновое обновление не удалось: показываем причину, не убирая список. */}
+        {error && logs && <div className="kit-card-error">Не удалось обновить журнал: {error}</div>}
         {analyzeError && <div className="kit-card-error">{analyzeError}</div>}
         <LogTable
           rows={rows}
+          onRowClick={(row) => {
+            if (typeof row.id === "number") setSelectedId(row.id);
+          }}
           renderActions={(row) => {
             const entry = filtered.find((item) => item.id === row.id);
             if (!entry || !isCrash(entry.eventType)) return null;
@@ -231,7 +304,10 @@ export function EventsView() {
                 type="button"
                 className="kit-button"
                 disabled={Boolean(analyzing[entry.id])}
-                onClick={() => void analyze(entry.id)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void analyze(entry.id);
+                }}
                 title={info?.status === "failed" ? "Повторить AI-анализ краша" : "Разобрать краш через AI"}
               >
                 {analyzing[entry.id] ? "Анализ…" : info?.status === "failed" ? "Повторить AI" : "Разобрать AI"}
@@ -240,6 +316,15 @@ export function EventsView() {
           }}
         />
       </SectionCard>
+      {selectedId !== null && <LogDetailsModal logId={selectedId} onClose={() => setSelectedId(null)} />}
     </div>
   );
+}
+
+/** ?type= из query → фильтр; неизвестное значение — «все события». */
+function parseTypeFilter(raw: string | null): EventTypeFilter {
+  if (raw && EVENT_TYPE_OPTIONS.some((option) => option.value === raw)) {
+    return raw as EventTypeFilter;
+  }
+  return "all";
 }

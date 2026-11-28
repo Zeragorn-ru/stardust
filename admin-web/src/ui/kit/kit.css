@@ -779,3 +779,33 @@
     height: auto;
   }
 }
+
+/* Журнал: строки кликабельны (открывают детали события). */
+.kit-logtable--clickable tbody tr {
+    cursor: pointer;
+}
+
+.kit-logtable--clickable tbody tr:focus-visible {
+    outline: 2px solid var(--star);
+    outline-offset: -2px;
+}
+
+.kit-logtable--clickable tbody tr:hover {
+    background: var(--kit-surface-2);
+}
+
+/* Журнал: блок среднего онлайна над карточкой событий. */
+.kit-events--average {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) var(--space-3);
+}
+
+.kit-events-average-value {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--kit-ok);
+    font-variant-numeric: tabular-nums;
+}

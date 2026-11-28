@@ -1553,12 +1553,23 @@ td.num {
     padding-left: var(--space-2);
 }
 
+/* Дерево (admin-v2): строка папки — chevron + имя + действия в ОДНОЙ
+   строке. Раньше колонок было две, и действия переносились на вторую
+   строку под chevron — раскладка «плыла». */
+.fm-row.folder {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+}
+
 .fm-row.folder .fm-main {
     width: 100%;
     display: grid;
     grid-template-columns: 34px minmax(0, 1fr);
     justify-self: stretch;
     padding: 0;
+}
+
+.fm-row.folder .fm-tree-toggle {
+    justify-self: center;
 }
 
 .fm-row:hover {

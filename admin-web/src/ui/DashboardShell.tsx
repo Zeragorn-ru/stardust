@@ -65,20 +65,24 @@ function Shell({ children }: { children: ReactNode }) {
             <NavLink to="/dashboard" className={({ isActive }) => `kit-nav-item${isActive ? " active" : ""}`}>
               <IconChart size={16} /> Дашборд
             </NavLink>
-            {NAV_GROUPS.map((group) => (
-              <section key={group} aria-label={group}>
-                <span className="kit-nav-group">{group}</span>
-                {groupItems(group).map((item) => (
-                  <NavLink
-                    key={item.route}
-                    to={item.route}
-                    className={({ isActive }) => `kit-nav-item${isActive ? " active" : ""}`}
-                  >
-                    {item.icon(16)} <span className="nav-label">{item.label}</span>
-                  </NavLink>
-                ))}
-              </section>
-            ))}
+            {NAV_GROUPS.map((group) => {
+              const items = groupItems(group);
+              if (items.length === 0) return null;
+              return (
+                <section key={group} aria-label={group}>
+                  <span className="kit-nav-group">{group}</span>
+                  {items.map((item) => (
+                    <NavLink
+                      key={item.route}
+                      to={item.route}
+                      className={({ isActive }) => `kit-nav-item${isActive ? " active" : ""}`}
+                    >
+                      {item.icon(16)} <span className="nav-label">{item.label}</span>
+                    </NavLink>
+                  ))}
+                </section>
+              );
+            })}
           </nav>
           <div className="kit-sidebar-foot">
             {username && (
@@ -104,11 +108,16 @@ function Shell({ children }: { children: ReactNode }) {
 
 /**
  * Пункты сайдбара группы: элементы NAV этой группы плюс служебные
- * admin-v2-экраны. «Журнал» (/events) встаёт в «Мониторинг» рядом со
- * старым «Логи».
+ * admin-v2-экраны. «Журнал» (/events) встаёт в «Мониторинг».
+ *
+ * Старые вкладки в сайдбар не попадают: «Обзор» заменён дашбордом,
+ * «Логи» — объединены с «Журналом». Из NAV их не удаляем — таблица
+ * разделяется с мобильным приложением, где обе вкладки живы.
  */
+const HIDDEN_TABS = new Set(["overview", "logs"]);
+
 function groupItems(group: string): { route: string; label: string; icon: (size: number) => ReactNode }[] {
-  const items = NAV.filter((item) => item.group === group).map((item) => ({
+  const items = NAV.filter((item) => item.group === group && !HIDDEN_TABS.has(item.tab)).map((item) => ({
     route: item.route,
     label: item.label,
     icon: item.icon,

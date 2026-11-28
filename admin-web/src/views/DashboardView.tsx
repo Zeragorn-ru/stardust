@@ -135,9 +135,10 @@ export function DashboardView() {
 function ServerSection() {
   const telemetry = useSection<ServerTelemetry>(() => api.getServerTelemetry());
 
-  const samples = telemetry.data?.samples ?? [];
+  const rawSamples = telemetry.data?.samples;
+  const samples = Array.isArray(rawSamples) ? rawSamples : [];
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
-  const points = telemetry.data ? onlineChartPoints(telemetry.data.samples) : [];
+  const points = samples.length > 0 ? onlineChartPoints(samples) : [];
 
   return (
     <SectionCard
@@ -177,10 +178,10 @@ function PlayersSection() {
     return { time: entry.recordedAt, type: meta.label, state: meta.state, player: entry.username, summary: entry.summary };
   });
 
-  const list = accounts.data ?? [];
+  const list = Array.isArray(accounts.data) ? accounts.data : [];
   const dayAgo = Date.now() - WINDOW_HOURS * HOUR_MS;
   const seenToday = new Set(
-    (telemetry.data?.events ?? [])
+    (Array.isArray(telemetry.data?.events) ? telemetry.data.events : [])
       .filter((event) => Date.parse(event.recordedAt) >= dayAgo)
       .map((event) => event.username),
   ).size;
@@ -211,7 +212,8 @@ function BuildsSection() {
   const channels = useSection<LauncherChannel[]>(() => api.getLauncherChannels());
   const releases = useSection<LauncherRelease[]>(() => api.getReleases());
 
-  const list = builds.data ?? [];
+  const list = Array.isArray(builds.data) ? builds.data : [];
+  const channelList = Array.isArray(channels.data) ? channels.data : [];
   const latestRelease = releases.data?.[0] ?? null;
 
   return (
@@ -236,13 +238,13 @@ function BuildsSection() {
         {!builds.loading && !builds.error && list.length === 0 && <div className="kit-card-empty">Сборок нет</div>}
       </div>
       <div className="kit-channels">
-        {(channels.data ?? []).map((channel) => (
+        {channelList.map((channel) => (
           <div key={channel.channel} className="kit-channel">
             <span className="kit-channel-name">Канал {channel.channel}</span>
             <span className="kit-channel-tag">{channel.tag ?? "не настроен"}</span>
           </div>
         ))}
-        {!channels.loading && !channels.error && (channels.data ?? []).length === 0 && (
+        {!channels.loading && !channels.error && channelList.length === 0 && (
           <div className="kit-card-empty">Каналы апдейтера не настроены</div>
         )}
       </div>

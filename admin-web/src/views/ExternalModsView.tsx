@@ -343,7 +343,7 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
                   Хеш можно взять из событий{" "}
                   {mobile
                     ? <a href="/m/?tab=logs&type=external_mods">«Сторонние моды» в журнале</a>
-                    : <Link to="/logs?type=external_mods">«Сторонние моды» в журнале</Link>}{" "}
+                    : <Link to="/events?type=external_mods">«Сторонние моды» в журнале</Link>}{" "}
                   — или вписать его в форму «Разрешить по SHA-256» выше.
                 </p>
               </div>

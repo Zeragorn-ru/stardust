@@ -1886,9 +1886,11 @@ const FileRow = memo(function FileRow({
       onContextMenu={(e) => openRowMenu(e)}
     >
       <label className="fm-check">
+        {/* Управление через onClick (shift-выделение), поэтому readOnly: иначе React ругается на checked без onChange. */}
         <input
           type="checkbox"
           checked={selected}
+          readOnly
           aria-label={`Выбрать ${baseName(file.path)}`}
           onClick={(e) => {
             e.stopPropagation();

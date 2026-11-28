@@ -10,7 +10,7 @@
 // useBlocker — dirty-guard маршрутов-редакторов перехватывает уход по
 // сайдбару/Back и спрашивает подтверждение, а не молча стирает черновик.
 //
-// Старый /logs оставлен как был; новый единый журнал — /events (EventsView).
+// Старые вкладки заменены: /overview → /dashboard, /logs → /events.
 
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
@@ -22,9 +22,7 @@ const AccountsView = lazy(() => import("../views/AccountsView").then(({ Accounts
 const CustomizationView = lazy(() => import("../views/CustomizationView").then(({ CustomizationView }) => ({ default: CustomizationView })));
 const ExternalModsView = lazy(() => import("../views/ExternalModsView").then(({ ExternalModsView }) => ({ default: ExternalModsView })));
 const GuidesView = lazy(() => import("../views/GuidesView").then(({ GuidesView }) => ({ default: GuidesView })));
-const LogsView = lazy(() => import("../views/LogsView").then(({ LogsView }) => ({ default: LogsView })));
 const NewsView = lazy(() => import("../views/NewsView").then(({ NewsView }) => ({ default: NewsView })));
-const OverviewView = lazy(() => import("../views/OverviewView").then(({ OverviewView }) => ({ default: OverviewView })));
 const ReleasesView = lazy(() => import("../views/ReleasesView").then(({ ReleasesView }) => ({ default: ReleasesView })));
 const SeasonsView = lazy(() => import("../views/SeasonsView").then(({ SeasonsView }) => ({ default: SeasonsView })));
 const SettingsView = lazy(() => import("../views/SettingsView").then(({ SettingsView }) => ({ default: SettingsView })));
@@ -45,7 +43,7 @@ export function DesktopAppContent() {
         >
           <Routes>
             <Route path="/dashboard" element={<DashboardView />} />
-            <Route path="/overview" element={<OverviewView />} />
+            <Route path="/overview" element={<Navigate to="/dashboard" replace />} />
             <Route path="/builds" element={<BuildsPage />} />
             <Route path="/builds/:id" element={<BuildsPage />} />
             <Route path="/accounts" element={<AccountsView />} />
@@ -57,7 +55,7 @@ export function DesktopAppContent() {
             <Route path="/news/:id" element={<NewsView />} />
             <Route path="/guides" element={<GuidesView />} />
             <Route path="/guides/:id" element={<GuidesView />} />
-            <Route path="/logs" element={<LogsView />} />
+            <Route path="/logs" element={<Navigate to="/events" replace />} />
             <Route path="/events" element={<EventsView />} />
             <Route path="/mods" element={<ExternalModsView />} />
             <Route path="/seasons" element={<SeasonsView />} />
