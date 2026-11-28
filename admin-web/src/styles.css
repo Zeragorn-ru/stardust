@@ -1553,11 +1553,11 @@ td.num {
     padding-left: var(--space-2);
 }
 
-/* Дерево (admin-v2): строка папки — chevron + имя + действия в ОДНОЙ
-   строке. Раньше колонок было две, и действия переносились на вторую
-   строку под chevron — раскладка «плыла». */
+/* Дерево (admin-v2): строка папки — чекбокс + chevron + имя + действия
+   в ОДНОЙ строке. Раньше колонок было две, и действия переносились на
+   вторую строку под chevron — раскладка «плыла». */
 .fm-row.folder {
-    grid-template-columns: 30px minmax(0, 1fr) auto;
+    grid-template-columns: 22px 30px minmax(0, 1fr) auto;
 }
 
 .fm-row.folder .fm-main {
@@ -1570,6 +1570,16 @@ td.num {
 
 .fm-row.folder .fm-tree-toggle {
     justify-self: center;
+}
+
+/* Чекбокс содержимого папки: выделяет всё поддерево для bulk-операций. */
+.fm-folder-check {
+    justify-self: center;
+    align-self: center;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+    cursor: pointer;
 }
 
 .fm-row:hover {

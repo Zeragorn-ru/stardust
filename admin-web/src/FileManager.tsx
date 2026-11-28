@@ -44,6 +44,7 @@ import {
   IconSearch,
   IconSettings,
   IconTrash,
+  IconCheck,
 } from "./ui/icons";
 
 import "./FileManager.css";
@@ -136,6 +137,13 @@ function buildTree(files: BuildFile[]): TreeNode[] {
   finish(root);
 
   return root.children;
+}
+
+/** Все id файлов поддерева (папка + вложенные) — для выделения содержимого. */
+function collectTreeIds(node: TreeNode): number[] {
+  const ids = node.files.map((f) => f.id);
+  for (const child of node.children) ids.push(...collectTreeIds(child));
+  return ids;
 }
 
 const KIND_FILTERS = ["mod", "config", "resource", "other"] as const;
@@ -340,6 +348,33 @@ export function FileManager({
       else next.add(path);
       return next;
     });
+  }
+
+  /**
+   * Выделение содержимого папки: чекбокс на строке папки выделяет/снимает
+   * всё поддерево, после чего работают обычные массовые операции BulkBar
+   * (сторона, перезапись, опциональность, отключение, удаление, профили).
+   */
+  function selectFolder(node: TreeNode, select: boolean) {
+    const ids = collectTreeIds(node);
+    if (ids.length === 0) return;
+    setSelected((cur) => {
+      const next = new Set(cur);
+      for (const id of ids) {
+        if (select) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+    setBulkFailures(null);
+  }
+
+  /** Состояние чекбокса папки: всё выбрано / выбрана часть / ничего. */
+  function folderSelectionState(node: TreeNode): "all" | "some" | "none" {
+    let found = 0;
+    for (const id of collectTreeIds(node)) if (selected.has(id)) found += 1;
+    if (found === 0) return "none";
+    return found === node.fileCount ? "all" : "some";
   }
 
   /** Раскрыть цепочку папок до `dir` (после поиска «Открыть папку файла»). */
@@ -799,6 +834,8 @@ export function FileManager({
   function renderNodes(nodes: TreeNode[], depth: number): ReactNode {
     return nodes.map((node) => {
       const isCollapsed = collapsed.has(node.path);
+      const folderSel = folderSelectionState(node);
+      const folderSelected = collectTreeIds(node).filter((id) => selected.has(id)).length;
       return (
         <Fragment key={node.path}>
           <div
@@ -815,6 +852,20 @@ export function FileManager({
               }
             }}
           >
+            {/* Чекбокс содержимого папки: выделяет/снимает всё поддерево,
+                дальше работают массовые операции BulkBar. */}
+            <input
+              type="checkbox"
+              className="fm-folder-check"
+              checked={folderSel !== "none"}
+              ref={(el) => {
+                if (el) el.indeterminate = folderSel === "some";
+              }}
+              onChange={(e) => selectFolder(node, e.target.checked)}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Выделить содержимое папки ${node.name} (${node.fileCount})`}
+              title={`Выделить всё содержимое (${node.fileCount})`}
+            />
             <button
               type="button"
               className="fm-tree-toggle"
@@ -830,6 +881,7 @@ export function FileManager({
                 <span className="fm-name">{node.name}</span>
                 <span className="fm-meta muted">
                   {pluralRu(node.fileCount, "файл", "файла", "файлов")} · {formatSize(node.totalSize)}
+                  {folderSelected > 0 && ` · выбрано ${folderSelected}`}
                 </span>
               </span>
             </button>
@@ -854,6 +906,11 @@ export function FileManager({
                         label: isCollapsed ? "Развернуть" : "Свернуть",
                         icon: <IconChevronRight size={15} />,
                         onSelect: () => toggleFolder(node.path),
+                      },
+                      {
+                        label: `Выделить содержимое (${node.fileCount})`,
+                        icon: <IconCheck size={15} />,
+                        onSelect: () => selectFolder(node, true),
                       },
                       "-",
                       {
