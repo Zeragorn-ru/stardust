@@ -9,7 +9,8 @@
     "BlockBehaviourMixin",
     "BlockMixin",
     "NoteBlockMixin",
-    "PlayerAdvancementsMixin"
+    "PlayerAdvancementsMixin",
+    "EndPortalBlockMixin"
   ],
   "client": [
     "ClientLevelMixin"

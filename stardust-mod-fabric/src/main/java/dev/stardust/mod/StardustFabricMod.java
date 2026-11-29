@@ -35,6 +35,9 @@ public final class StardustFabricMod implements ModInitializer {
         // Оптимизация Blaze and Caves: события/тикеры вместо датапак-селекторов.
         StardustBacapTuning.init();
 
+        // Тумблер портала в Энд: config/stardust/end_portal.json (ленивое чтение при старте).
+        StardustEndPortalToggle.init(FabricLoader.getInstance().getConfigDir());
+
         ServerLifecycleEvents.SERVER_STARTED.register(StardustServerLifecycle::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPED.register(StardustServerLifecycle::onServerStopped);
         ServerTickEvents.END_SERVER_TICK.register(StardustServerLifecycle::onServerTick);
@@ -54,6 +57,7 @@ public final class StardustFabricMod implements ModInitializer {
             // Кэш супер-челленджей не течёт между сессиями.
             StardustSuperChallengeHealth.forgetPlayer(handler.getPlayer().getUUID());
             StardustBacapTuning.onPlayerDisconnect(handler.getPlayer().getUUID());
+            StardustEndPortalToggle.forgetPlayer(handler.getPlayer().getUUID());
         });
 
         // Респавн после смерти (аналог PlayerEvent.Clone): счётчик HP-бонуса.

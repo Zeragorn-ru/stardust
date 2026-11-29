@@ -61,6 +61,39 @@ public final class StardustServerLifecycle {
                         return 1;
                     })
                 )
+                .then(Commands.literal("end")
+                    .requires(source -> Commands.LEVEL_MODERATORS.check(source.permissions()))
+                    .executes(ctx -> {
+                        boolean on = StardustEndPortalToggle.isEnabled();
+                        ctx.getSource().sendSuccess(() -> Component.literal(on
+                                ? "§aStardust: портал в Энд включён."
+                                : "§cStardust: портал в Энд выключен."), false);
+                        return 1;
+                    })
+                    .then(Commands.literal("status")
+                        .executes(ctx -> {
+                            boolean on = StardustEndPortalToggle.isEnabled();
+                            ctx.getSource().sendSuccess(() -> Component.literal(on
+                                    ? "§aStardust: портал в Энд включён."
+                                    : "§cStardust: портал в Энд выключен."), false);
+                            return 1;
+                        })
+                    )
+                    .then(Commands.literal("on")
+                        .executes(ctx -> {
+                            StardustEndPortalToggle.setEnabled(true);
+                            ctx.getSource().sendSuccess(() -> Component.literal("§aStardust: портал в Энд включён."), true);
+                            return 1;
+                        })
+                    )
+                    .then(Commands.literal("off")
+                        .executes(ctx -> {
+                            StardustEndPortalToggle.setEnabled(false);
+                            ctx.getSource().sendSuccess(() -> Component.literal("§cStardust: портал в Энд выключен."), true);
+                            return 1;
+                        })
+                    )
+                )
         );
         registerPrivateMessage(dispatcher, "tell");
         registerPrivateMessage(dispatcher, "w");
