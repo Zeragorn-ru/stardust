@@ -277,8 +277,9 @@ execute as @a[advancements={blazeandcave:technical/spawn_perfect_one=true},score
 
 
 # # Riddle Me This
-# For the third line, if you are NOT riding an upside-down mount the scoreboards reset
-execute as @a unless predicate blazeandcave:third_line run function blazeandcave:advancement/riddle/third_line_reset
+# Третья строка (сброс счётчиков езды на перевёрнутом мобе) — перенесено
+# в мод (StardustBacapTuning): predicate third_line с NBT-сериализацией
+# игрока каждую секунду заменён дешёвой проверкой vehicle в Java.
 
 ## The following were commented out as this is now handled using the technical place_warped_button advancement
 # For the tenth line, it only starts counting once the player has completed the ninth line

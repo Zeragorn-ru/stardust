@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
@@ -93,6 +94,17 @@ public final class StardustBacapTuning {
     private static final TagKey<net.minecraft.world.item.Item> FREEZE_IMMUNE =
             TagKey.create(net.minecraft.core.registries.Registries.ITEM,
                     Identifier.withDefaultNamespace("freeze_immune_wearables"));
+
+    /** Riddle Me This, третья строка: rideable-мобы из датапак-тега. */
+    private static final TagKey<net.minecraft.world.entity.EntityType<?>> PLAYER_RIDEABLE_MOBS =
+            TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,
+                    Identifier.fromNamespaceAndPath("blazeandcave", "player_rideable_mobs"));
+
+    /** Счётчики сантиметров третьей строки (создаёт start_timers датапака). */
+    private static final String[] THIRD_LINE_OBJECTIVES = {
+            "bac_third_line_horse", "bac_third_line_pig", "bac_third_line_strider",
+            "bac_third_line_happy_ghast", "bac_third_line_nautilus"
+    };
 
     /** Радиусы как в датапаке (distance=..N). */
     private static final double R8 = 8, R10 = 10, R16 = 16, R32 = 32, R40 = 40, R48 = 48, R100 = 100;
@@ -212,6 +224,52 @@ public final class StardustBacapTuning {
         checkStayUnderwater(player);
         checkCaptainAmerica(player);
         checkUnwantedPassenger(player);
+        checkThirdLine(server, player);
+    }
+
+    // --- Riddle Me This, третья строка ---
+
+    /**
+     * Сброс прогресса третьей строки загадки: счётчики сантиметров верховой
+     * езды (bac_third_line_*) копятся, только пока игрок верхом на
+     * перевёрнутом (Dinnerbone/Grumm) rideable-мобе. Датапак делал это
+     * predicate-ом с NBT-сериализацией каждый второй тик — здесь дешёвая
+     * проверка vehicle и его имени без NBT.
+     *
+     * <p>Накопление (vanilla-статистика) и выдача критерия (location
+     * trigger) остаются ванильными, как и в датапаке.</p>
+     */
+    private static void checkThirdLine(MinecraftServer server, ServerPlayer player) {
+        Entity vehicle = player.getVehicle();
+        if (isFlippedRideable(vehicle)) {
+            return;
+        }
+        var scoreboard = server.getScoreboard();
+        for (String objectiveName : THIRD_LINE_OBJECTIVES) {
+            var objective = scoreboard.getObjective(objectiveName);
+            if (objective == null) {
+                continue; // датапак не создал счётчик — сбрасывать нечего
+            }
+            scoreboard.getOrCreatePlayerScore(player, objective).set(0);
+        }
+    }
+
+    /** Перевёрнутый rideable-моб: тег #blazeandcave:player_rideable_mobs + имя Dinnerbone/Grumm. */
+    private static boolean isFlippedRideable(Entity vehicle) {
+        if (vehicle == null) {
+            return false;
+        }
+        var holder = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                .wrapAsHolder(vehicle.getType());
+        if (!holder.is(PLAYER_RIDEABLE_MOBS)) {
+            return false;
+        }
+        Component name = vehicle.getCustomName();
+        if (name == null) {
+            return false;
+        }
+        String text = name.getString();
+        return "Dinnerbone".equals(text) || "Grumm".equals(text);
     }
 
     /** Один radius-100 запрос на игрока в секунду вместо ~25 селектор-сканов. */
