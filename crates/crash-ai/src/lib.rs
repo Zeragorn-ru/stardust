@@ -507,6 +507,260 @@ fn now_rfc3339() -> String {
         .unwrap_or_default()
 }
 
+// ===== Античит: AI-проверка сторонних файлов (моды/ресурспаки) =====
+
+/// Вердикт проверки стороннего файла. Хранится в
+/// `external_mod_files.ai_verdict`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalVerdict {
+    /// `forbidden` — запрещён, `suspicious` — нужна ручная проверка,
+    /// `allowed` — безопасен.
+    pub status: String,
+    /// Категория нарушения (`xray`, `combat`, `movement`, `fullbright`,
+    /// `cheat-suite`, `benign`, ...) — пустая для allowed.
+    #[serde(default)]
+    pub category: String,
+    /// Короткое объяснение (1–2 предложения), написано для админа.
+    pub reason: String,
+    /// Модель, давшая вердикт.
+    pub model: String,
+    /// Когда проверено (RFC 3339).
+    pub analyzed_at: String,
+}
+
+/// Что было подано модели. `digest` — текстовый дайджест файла (манифесты,
+/// список содержимого), его готовит потребитель (admin-server).
+pub struct ExternalFileInput<'a> {
+    pub sha256: &'a str,
+    pub kind: &'a str,
+    pub filename: &'a str,
+    pub digest: &'a str,
+}
+
+/// Лимит дайджеста: манифесты и списки файлов короткие, но злонамеренный
+/// jar может содержать гигантский fabric.mod.json — режем.
+const MAX_EXTERNAL_DIGEST_CHARS: usize = 16_000;
+
+const EXTERNAL_SYSTEM_PROMPT: &str = "Ты — античит-аналитик приватного Minecraft-сервера. \
+На вход даётся дайджест стороннего файла (мод или ресурспак), который игрок положил \
+в папку сборки самостоятельно. Нужно решить, запрещён ли файл. \
+\
+Запрещённые категории (ориентир, не исчерпывающий): \
+- xray — подсветка/обнаружение руд, игроков, пещер сквозь блоки; \
+- combat — killaura, автоклик, aimbot, авто-щит, Reach; \
+- movement — fly, speedhack, jesus, noFall, авто-прыжки; \
+- fullbright — паки/моды полной яркости и ночного видения; \
+- cheat-suite — сборники читов (Wurst, Meteor, Aristois и подобные); \
+- griefing — дюпы, авто-крашеры, обход ограничений сервера. \
+Ресурспак запрещён, если он даёт unfair-преимущество (X-ray текстуры, прозрачные \
+блоки, подсветка сущностей). Обычные паки (текстуры, звуки, шейдеры) разрешены. \
+Мод разрешён, если по дайджесту это обычный контентный/технический/косметический мод. \
+Если данных мало или дайджест подозрительно обрезан — статус suspicious. \
+Не выдумывай то, чего нет в дайджесте. \
+\
+Поля ответа: status — forbidden / suspicious / allowed; category — одна из категорий \
+выше (для allowed — benign); reason — 1–2 коротких предложения по-русски, \
+объясняющие решение (называй конкретные признаки из дайджеста). \
+Ответь СТРОГО одним JSON-объектом без markdown: \
+{\"status\": \"forbidden|suspicious|allowed\", \"category\": \"...\", \"reason\": \"...\"}.";
+
+/// Прогоняет сторонний файл через провайдера и разбирает вердикт.
+pub async fn analyze_external_file(
+    http: &Client,
+    config: &Config,
+    input: &ExternalFileInput<'_>,
+) -> Result<ExternalVerdict, String> {
+    let kind = if input.kind == "resourcepack" {
+        "ресурспак"
+    } else {
+        "мод"
+    };
+    let mut prompt = format!(
+        "Файл: {kind} «{}»\nSHA-256: {}\n\n===== Дайджест содержимого =====\n{}\n",
+        input.filename,
+        input.sha256,
+        truncate_external_digest(input.digest),
+    );
+    prompt.push_str(
+        "\nОпредели: запрещён ли этот файл на сервере. Ответь одним JSON-объектом.\n",
+    );
+
+    let url = format!("{}/chat/completions", config.endpoint);
+    let body = serde_json::json!({
+        "model": config.model,
+        "temperature": 0.1,
+        "messages": [
+            { "role": "system", "content": EXTERNAL_SYSTEM_PROMPT },
+            { "role": "user", "content": prompt },
+        ],
+        "response_format": { "type": "json_object" },
+    });
+
+    let response = http
+        .post(&url)
+        .timeout(REQUEST_TIMEOUT)
+        .bearer_auth(&config.api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("запрос к AI-провайдеру: {e}"))?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        let head: String = text.chars().take(300).collect();
+        return Err(format!("AI-провайдер ответил {status}: {head}"));
+    }
+
+    #[derive(Deserialize)]
+    struct Completion {
+        choices: Vec<ExtChoice>,
+    }
+    #[derive(Deserialize)]
+    struct ExtChoice {
+        message: ExtMessage,
+    }
+    #[derive(Deserialize)]
+    struct ExtMessage {
+        content: String,
+    }
+    let completion: Completion = response
+        .json()
+        .await
+        .map_err(|e| format!("разбор ответа AI-провайдера: {e}"))?;
+    let content = completion
+        .choices
+        .into_iter()
+        .next()
+        .map(|c| c.message.content)
+        .ok_or_else(|| "AI-провайдер вернул пустой ответ".to_string())?;
+    parse_external_verdict(&content, &config.model)
+}
+
+/// Разбирает JSON-ответ модели в [`ExternalVerdict`] (снимает markdown-ограждение).
+pub fn parse_external_verdict(content: &str, model: &str) -> Result<ExternalVerdict, String> {
+    let trimmed = content.trim();
+    let json = trimmed
+        .strip_prefix("```json")
+        .or_else(|| trimmed.strip_prefix("```"))
+        .map(|s| s.strip_suffix("```").unwrap_or(s).trim())
+        .unwrap_or(trimmed);
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RawVerdict {
+        #[serde(default)]
+        status: String,
+        #[serde(default)]
+        category: String,
+        #[serde(default)]
+        reason: String,
+    }
+    let raw: RawVerdict =
+        serde_json::from_str(json).map_err(|e| format!("ответ модели — не JSON-вердикт: {e}"))?;
+    let status = match raw.status.trim().to_ascii_lowercase().as_str() {
+        s @ ("forbidden" | "suspicious" | "allowed") => s.to_string(),
+        _ => return Err(format!("неизвестный статус вердикта: {:?}", raw.status)),
+    };
+    let category = raw.category.trim().to_ascii_lowercase();
+    if status == "allowed" && category.is_empty() {
+        return Err("вердикт без категории".to_string());
+    }
+    if raw.reason.trim().is_empty() {
+        return Err("вердикт без объяснения".to_string());
+    }
+    Ok(ExternalVerdict {
+        status,
+        category,
+        reason: one_line(&raw.reason),
+        model: model.to_string(),
+        analyzed_at: now_rfc3339(),
+    })
+}
+
+fn truncate_external_digest(text: &str) -> String {
+    if text.chars().count() <= MAX_EXTERNAL_DIGEST_CHARS {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(MAX_EXTERNAL_DIGEST_CHARS).collect();
+    format!("{cut}\n… [дайджест усечён] …")
+}
+
+/// Telegram-уведомление админам о вердикте проверки стороннего файла.
+pub fn external_file_notification(
+    username: Option<&str>,
+    filename: &str,
+    verdict: &ExternalVerdict,
+) -> String {
+    let who = username
+        .map(|u| format!(" (первый репорт: {u})"))
+        .unwrap_or_default();
+    let emoji = match verdict.status.as_str() {
+        "forbidden" => "🚫",
+        "suspicious" => "🟠",
+        _ => "✅",
+    };
+    let label = match verdict.status.as_str() {
+        "forbidden" => "ЗАПРЕЩЁН",
+        "suspicious" => "требует ручной проверки",
+        _ => "разрешён",
+    };
+    format!(
+        "{emoji} AI-проверка стороннего файла{who}\n«{filename}» — {label}\n\n{}",
+        verdict.reason
+    )
+}
+
+#[cfg(test)]
+mod external_tests {
+    use super::*;
+
+    #[test]
+    fn parse_external_verdict_accepts_and_normalizes() {
+        let verdict = parse_external_verdict(
+            r#"{"status":"Forbidden","category":"XRay","reason":"Подсветка руд"}"#,
+            "m",
+        )
+        .expect("verdict");
+        assert_eq!(verdict.status, "forbidden");
+        assert_eq!(verdict.category, "xray");
+        assert_eq!(verdict.model, "m");
+    }
+
+    #[test]
+    fn parse_external_verdict_strips_fence_and_rejects_garbage() {
+        let fenced = "```json\n{\"status\":\"allowed\",\"category\":\"benign\",\"reason\":\"ok\"}\n```";
+        assert!(parse_external_verdict(fenced, "m").is_ok());
+        assert!(parse_external_verdict("не JSON", "m").is_err());
+        assert!(parse_external_verdict(
+            r#"{"status":"maybe","category":"x","reason":"r"}"#,
+            "m"
+        )
+        .is_err());
+        assert!(parse_external_verdict(
+            r#"{"status":"forbidden","category":"xray","reason":""}"#,
+            "m"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn external_notification_labels_statuses() {
+        let verdict = ExternalVerdict {
+            status: "forbidden".into(),
+            category: "xray".into(),
+            reason: "X-ray текстуры".into(),
+            model: "m".into(),
+            analyzed_at: String::new(),
+        };
+        let text = external_file_notification(Some("Steve"), "xray.zip", &verdict);
+        assert!(text.contains("Steve"));
+        assert!(text.contains("xray.zip"));
+        assert!(text.contains("ЗАПРЕЩЁН"));
+    }
+}
+
 /// Короткое Telegram-уведомление админам с вердиктом. Общая для обоих
 /// серверов (auth-server разбирает сразу для игрока, admin-server — фоново),
 /// чтобы текст не разъезжался.

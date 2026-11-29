@@ -437,6 +437,27 @@ export interface ExternalModBlockRule {
   createdAt: string;
 }
 
+/** Скачанный образец стороннего файла (мод/ресурспак) — метаданные + вердикт AI. */
+export interface ExternalModFile {
+  sha256: string;
+  kind: "mod" | "resourcepack";
+  filename: string;
+  sizeBytes: number;
+  reportedBy?: string;
+  fetchedAt: string;
+  aiStatus?: "pending" | "done" | "failed";
+  aiVerdict?: ExternalModFileVerdict | { error: string };
+}
+
+/** Вердикт AI-проверки образца (crash-ai ExternalVerdict). */
+export interface ExternalModFileVerdict {
+  status: "forbidden" | "suspicious" | "allowed";
+  category: string;
+  reason: string;
+  model: string;
+  analyzedAt: string;
+}
+
 // ───── Детали мода ─────
 
 export interface ModGalleryItem {

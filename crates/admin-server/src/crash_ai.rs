@@ -5,7 +5,7 @@
 //! следам для игрока). Здесь — фоновый воркер по необработанным записям,
 //! чтение конфигурации из settings, уведомление админов и ручной запуск.
 
-pub use crash_ai::{Failure, Verdict};
+pub use crash_ai::{ExternalVerdict, Failure, Verdict};
 use crash_ai::{admin_notification, analyze, Config, CrashInput};
 use store::server_telemetry::PendingCrash;
 

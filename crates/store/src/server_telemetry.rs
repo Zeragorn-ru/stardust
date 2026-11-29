@@ -130,6 +130,37 @@ pub struct PendingCrash {
     pub player_choices: Option<Vec<String>>,
 }
 
+/// Образец стороннего файла (мод/ресурспак), скачанный от игрока:
+/// метаданные без байтов (для списка в админке).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalModFileMeta {
+    pub sha256: String,
+    /// `mod` | `resourcepack`.
+    pub kind: String,
+    pub filename: String,
+    pub size_bytes: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_by: Option<String>,
+    pub fetched_at: String,
+    /// `pending` / `done` / `failed` / None — AI-проверка ещё не сделана.
+    #[serde(rename = "aiStatus", skip_serializing_if = "Option::is_none")]
+    pub ai_status: Option<String>,
+    /// Вердикт AI-проверки (JSONB), если готов.
+    #[serde(rename = "aiVerdict", skip_serializing_if = "Option::is_none")]
+    pub ai_verdict: Option<serde_json::Value>,
+}
+
+/// Образец на AI-проверку: метаданные + байты (воркер распаковывает
+/// манифесты/список файлов и отправляет модели).
+#[derive(Debug, Clone)]
+pub struct PendingExternalFile {
+    pub sha256: String,
+    pub kind: String,
+    pub filename: String,
+    pub bytes: Vec<u8>,
+}
+
 impl Store {
     pub async fn is_external_mod_allowed(
         &self,
@@ -542,6 +573,127 @@ impl Store {
             .await?;
         Ok(())
     }
+
+    /// Есть ли уже скачанный образец с таким хэшем (дедуп при приёме отчёта).
+        pub async fn has_external_mod_file(&self, sha256: &str) -> Result<bool, StoreError> {
+            Ok(sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM external_mod_files WHERE sha256 = $1)",
+            )
+            .bind(sha256)
+            .fetch_one(&self.pool)
+            .await?)
+        }
+
+        /// Сохраняет образец. Первый приславший выигрывает: файл с известным
+        /// хэшем не перезаписывается (дедуп; имя может отличаться — не важно).
+        pub async fn put_external_mod_file(
+            &self,
+            sha256: &str,
+            kind: &str,
+            filename: &str,
+            bytes: &[u8],
+            reported_by: Option<&str>,
+        ) -> Result<(), StoreError> {
+            sqlx::query(
+                "INSERT INTO external_mod_files (sha256, kind, filename, size_bytes, bytes, reported_by)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (sha256) DO NOTHING",
+            )
+            .bind(sha256)
+            .bind(kind)
+            .bind(filename)
+            .bind(bytes.len() as i32)
+            .bind(bytes)
+            .bind(reported_by)
+            .execute(&self.pool)
+            .await?;
+            Ok(())
+        }
+
+        /// Список образцов (метаданные, без байтов).
+        pub async fn list_external_mod_files(&self) -> Result<Vec<ExternalModFileMeta>, StoreError> {
+            let rows = sqlx::query(
+                "SELECT sha256, kind, filename, size_bytes, reported_by, fetched_at,
+                        ai_status, ai_verdict
+                 FROM external_mod_files ORDER BY fetched_at DESC",
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|row| ExternalModFileMeta {
+                    sha256: row.get("sha256"),
+                    kind: row.get("kind"),
+                    filename: row.get("filename"),
+                    size_bytes: row.get("size_bytes"),
+                    reported_by: row.get("reported_by"),
+                    fetched_at: format_recorded_at(row.get("fetched_at")),
+                    ai_status: row.get("ai_status"),
+                    ai_verdict: row.get("ai_verdict"),
+                })
+                .collect())
+        }
+
+        /// Байты одного образца (для скачивания из админки).
+        pub async fn external_mod_file_bytes(
+            &self,
+            sha256: &str,
+        ) -> Result<Option<(String, String, Vec<u8>)>, StoreError> {
+            let row = sqlx::query_as::<_, (String, String, Vec<u8>)>(
+                "SELECT kind, filename, bytes FROM external_mod_files WHERE sha256 = $1",
+            )
+            .bind(sha256)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row)
+        }
+
+        /// Образцы без AI-вердикта. Активный 'pending' не трогаем (его
+        /// разбирает воркер прямо сейчас), зависший старше 30 минут — берём.
+        pub async fn pending_external_files(
+            &self,
+            limit: i64,
+        ) -> Result<Vec<PendingExternalFile>, StoreError> {
+            let rows = sqlx::query(
+                "SELECT sha256, kind, filename, bytes FROM external_mod_files
+                 WHERE ai_status IS NULL
+                    OR (ai_status = 'pending' AND fetched_at < now() - INTERVAL '30 minutes')
+                 ORDER BY fetched_at LIMIT $1",
+            )
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|row| PendingExternalFile {
+                    sha256: row.get("sha256"),
+                    kind: row.get("kind"),
+                    filename: row.get("filename"),
+                    bytes: row.get("bytes"),
+                })
+                .collect())
+        }
+
+        /// Пишет результат AI-проверки образца (done/failed + вердикт).
+        pub async fn set_external_mod_file_ai(
+            &self,
+            sha256: &str,
+            status: &str,
+            verdict: &serde_json::Value,
+        ) -> Result<(), StoreError> {
+            let result = sqlx::query(
+                "UPDATE external_mod_files SET ai_status = $2, ai_verdict = $3 WHERE sha256 = $1",
+            )
+            .bind(sha256)
+            .bind(status)
+            .bind(verdict)
+            .execute(&self.pool)
+            .await?;
+            if result.rows_affected() == 0 {
+                return Err(StoreError::NotFound);
+            }
+            Ok(())
+        }
 
     pub async fn telemetry_samples_since(
         &self,

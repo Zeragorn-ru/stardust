@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
-import type { ExternalModAllowlistEntry, ExternalModBlockRule } from "../types";
+import type { ExternalModAllowlistEntry, ExternalModBlockRule, ExternalModFile } from "../types";
 import { useConfirm, useToast } from "../ui/feedback";
 import { Field, FieldInput, fieldTouchedError } from "../ui/Field";
 import { Toggle } from "../ui/kit";
@@ -19,6 +19,19 @@ import { LoadPanel } from "../ui/EmptyState";
 
 // Валидация хеша — та же, что на бэкенде (64 hex-символа).
 const SHA_RE = /^[a-f0-9]{64}$/i;
+
+// Подпись вердикта AI-проверки образца — для чипа в списке файлов.
+const VERDICT_LABEL: Record<string, string> = {
+  forbidden: "Запрещён",
+  suspicious: "Подозрителен",
+  allowed: "Разрешён",
+};
+
+function formatBytes(size: number): string {
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} МБ`;
+  if (size >= 1024) return `${Math.round(size / 1024)} КБ`;
+  return `${size} Б`;
+}
 
 // Короткое человекочитаемое описание правила — для диалога подтверждения и
 // aria-label кнопки удаления. Хеш усекаем, чтобы не тащить 64 символа в подпись.
@@ -51,20 +64,27 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
   const [allowTouched, setAllowTouched] = useState({ hash: false, name: false });
   const [allowing, setAllowing] = useState(false);
 
+  // Скачанные образцы сторонних файлов: лаунчер прикладывает сами файлы к
+  // отчёту, сервер хранит их и проверяет AI. Здесь — список + ручные действия.
+  const [files, setFiles] = useState<ExternalModFile[]>([]);
+  const [fileBusy, setFileBusy] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     // Флаг ставим и на повторных вызовах, чтобы «Повторить» давал видимый
     // отклик (спиннер), а не «тихий» фоновый запрос.
     setLoading(true);
     setError(null);
     try {
-      const [allowlistResponse, rulesResponse, settings] = await Promise.all([
+      const [allowlistResponse, rulesResponse, settings, filesResponse] = await Promise.all([
         api.listExternalModAllowlist(),
         api.listExternalModBlockRules(),
         api.getSettings(),
+        api.listExternalModFiles(),
       ]);
       setAllowlist(allowlistResponse.entries);
       setRules(rulesResponse.rules);
       setPurgeExternal(Boolean(settings.purgeExternal));
+      setFiles(filesResponse.files);
     } catch (reason) {
       // Ошибку загрузки показываем панелью с кнопкой «Повторить» (как в
       // журнале), а не только тостом: без списков экран бесполезен.
@@ -192,6 +212,34 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
       toast.error(reason instanceof ApiError ? reason.message : "Не удалось сохранить настройку");
     } finally {
       setPurgeSaving(false);
+    }
+  }
+
+  async function recheckFile(file: ExternalModFile) {
+    setFileBusy(file.sha256);
+    try {
+      const verdict = await api.analyzeExternalModFile(file.sha256);
+      setFiles((current) =>
+        current.map((item) =>
+          item.sha256 === file.sha256 ? { ...item, aiStatus: "done", aiVerdict: verdict } : item,
+        ),
+      );
+      toast.success(`Проверка завершена: ${VERDICT_LABEL[verdict.status] ?? verdict.status}`);
+    } catch (reason) {
+      toast.error(reason instanceof ApiError ? reason.message : "Не удалось выполнить проверку");
+    } finally {
+      setFileBusy(null);
+    }
+  }
+
+  async function downloadFile(file: ExternalModFile) {
+    setFileBusy(file.sha256);
+    try {
+      await api.downloadExternalModFile(file.sha256);
+    } catch (reason) {
+      toast.error(reason instanceof ApiError ? reason.message : "Не удалось скачать файл");
+    } finally {
+      setFileBusy(null);
     }
   }
 
@@ -396,6 +444,86 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
           </section>
         </div>
       )}
+
+      {/* Скачанные образцы: сами файлы, приложенные лаунчером к отчётам.
+          AI-вердикт обновляется фоновым воркером; кнопка «Проверить» —
+          ручной перезапуск. */}
+      <section className="panel panel-flat">
+        <div className="section-head">
+          <div>
+            <span className="eyebrow">Античит</span>
+            <h2>Скачанные образцы</h2>
+          </div>
+          <span className="badge">{files.length}</span>
+        </div>
+        {loading ? (
+          <LoadPanel aria-label="Загрузка образцов" />
+        ) : files.length === 0 ? (
+          <div className="external-mod-empty">
+            <strong>Образцов пока нет</strong>
+            <p className="muted">
+              Лаунчер прикладывает сторонние моды и ресурспаки к отчётам — они появятся здесь
+              после первого срабатывания.
+            </p>
+          </div>
+        ) : (
+          <div className="external-mod-list">
+            {files.map((file) => {
+              const verdict = file.aiStatus === "done" && file.aiVerdict && "status" in file.aiVerdict
+                ? file.aiVerdict
+                : null;
+              return (
+                <article className="external-mod-row" key={file.sha256}>
+                  <div className="external-mod-row__main">
+                    <strong>{file.filename}</strong>
+                    <small>
+                      {file.kind === "resourcepack" ? "ресурспак" : "мод"}
+                      {" · "}
+                      {formatBytes(file.sizeBytes)}
+                      {file.reportedBy ? ` · игрок ${file.reportedBy}` : ""}
+                    </small>
+                    <code>{file.sha256}</code>
+                    {verdict && (
+                      <small className="external-mod-verdict">
+                        {verdict.status === "forbidden" ? "🚫" : verdict.status === "suspicious" ? "🟠" : "✅"}{" "}
+                        {VERDICT_LABEL[verdict.status]} — {verdict.reason}
+                      </small>
+                    )}
+                    {file.aiStatus === "failed" && (
+                      <small className="muted">Проверка не удалась — можно повторить.</small>
+                    )}
+                    {!file.aiStatus && (
+                      <small className="muted">Ожидает AI-проверки.</small>
+                    )}
+                  </div>
+                  <div className="external-mod-row__actions">
+                    {!verdict && (
+                      <button
+                        className="secondary"
+                        type="button"
+                        disabled={fileBusy === file.sha256}
+                        aria-label={`Проверить AI-ом файл ${file.filename}`}
+                        onClick={() => void recheckFile(file)}
+                      >
+                        {fileBusy === file.sha256 ? "Проверка…" : "Проверить"}
+                      </button>
+                    )}
+                    <button
+                      className="secondary"
+                      type="button"
+                      disabled={fileBusy === file.sha256}
+                      aria-label={`Скачать файл ${file.filename}`}
+                      onClick={() => void downloadFile(file)}
+                    >
+                      Скачать
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -140,6 +140,10 @@ pub struct ExternalModReport {
     pub name: Option<String>,
     pub version: Option<String>,
     pub sha256: String,
+    /// Содержимое JAR в base64 (античит-образец): прикладывается, только если
+    /// файл уложился в лимиты сканера (см. minecraft.rs). None — файл не влез.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 /// Сторонний ресурспак для отчёта серверу (в уведомление админам).
@@ -148,6 +152,9 @@ pub struct ExternalModReport {
 pub struct ExternalPackReport {
     pub filename: String,
     pub sha256: String,
+    /// Образец пак-файла в base64 — те же лимиты, что у модов.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 pub async fn report_external_mods(

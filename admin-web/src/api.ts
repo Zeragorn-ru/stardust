@@ -39,6 +39,8 @@ import type {
   CrashAiAnalysis,
   ExternalModAllowlistEntry,
   ExternalModBlockRule,
+  ExternalModFile,
+  ExternalModFileVerdict,
   UploadMeta,
 } from "./types";
 import { baseName } from "./format";
@@ -522,6 +524,36 @@ export const api = {
   },
   removeExternalModBlockRule(id: number): Promise<void> {
     return request("DELETE", `/api/server/external-mod-block-rules/${id}`);
+  },
+  listExternalModFiles(): Promise<{ files: ExternalModFile[] }> {
+    return request("GET", "/api/server/external-files");
+  },
+  async analyzeExternalModFile(sha256: string): Promise<ExternalModFileVerdict> {
+    return request("POST", `/api/server/external-files/${sha256}/analyze`);
+  },
+  // Скачивание бинарное — как folder-archive: отдельный fetch с токеном,
+  // имя файла из Content-Disposition.
+  async downloadExternalModFile(sha256: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    const token = getToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const resp = await fetch(`/api/server/external-files/${sha256}/download`, { headers });
+    if (resp.status === 401 && token) onAuthRejected();
+    if (!resp.ok) {
+      const message = await errorMessage(resp);
+      throw new ApiError(resp.status, message);
+    }
+    const blob = await resp.blob();
+    const filename = filenameFromDisposition(resp.headers.get("Content-Disposition")) ?? sha256;
+    const url = URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   },
   generateServerTelemetryToken(): Promise<{ token: string }> {
     return request("POST", "/api/settings/server-token/generate");

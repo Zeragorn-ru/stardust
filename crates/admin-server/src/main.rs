@@ -49,6 +49,7 @@ use tower_http::services::ServeDir;
 mod api_v1;
 mod backup;
 mod crash_ai;
+mod external_ai;
 mod mods;
 mod shaders_public;
 
@@ -340,6 +341,20 @@ async fn main() {
         }
     });
 
+    // Античит: AI-проверка скачанных сторонних файлов — тем же провайдером
+    // и с тем же расписанием, что и краши.
+    let external_ai_state = Arc::clone(&state);
+    tokio::spawn(async move {
+        loop {
+            match external_ai::analyze_pending(&external_ai_state).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("[external-ai] проверено образцов: {n}"),
+                Err(e) => tracing::warn!("[external-ai] {e}"),
+            }
+            tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        }
+    });
+
     // Уведы админу о здоровье игрового сервера: MSPT выше порога или
     // телеметрия замолчала (сервер упал). Раз в минуту, с дедупликацией —
     // уведомление уходит один раз на эпизод, затем только «восстановилось».
@@ -477,6 +492,15 @@ async fn main() {
         .route(
             "/api/server/external-mod-block-rules/:id",
             axum::routing::delete(remove_external_mod_block_rule),
+        )
+        .route("/api/server/external-files", get(list_external_files))
+        .route(
+            "/api/server/external-files/:sha/download",
+            get(download_external_file),
+        )
+        .route(
+            "/api/server/external-files/:sha/analyze",
+            post(analyze_external_file_route),
         )
         .route(
             "/api/builds/files/:file_id/content",
@@ -6294,6 +6318,53 @@ async fn remove_external_mod_block_rule(
         .await
         .map_err(map_store)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ───────────────────────── Образцы сторонних файлов ─────────────────────────
+
+async fn list_external_files(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers).await?;
+    Ok(Json(serde_json::json!({
+        "files": state.store.list_external_mod_files().await.map_err(map_store)?,
+    })))
+}
+
+async fn download_external_file(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(sha): Path<String>,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    require_admin(&state, &headers).await?;
+    let (kind, _filename, bytes) = state
+        .store
+        .external_mod_file_bytes(&sha)
+        .await
+        .map_err(map_store)?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Образец не найден"))?;
+    let extension = match kind.as_str() {
+        "resourcepack" => "zip",
+        _ => "jar",
+    };
+    let disposition = format!("attachment; filename=\"{sha}.{extension}\"");
+    let mut response_headers = axum::http::HeaderMap::new();
+    response_headers.insert("Content-Type", "application/octet-stream".parse().unwrap());
+    response_headers.insert("Content-Disposition", disposition.parse().unwrap());
+    Ok((response_headers, bytes))
+}
+
+async fn analyze_external_file_route(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(sha): Path<String>,
+) -> Result<Json<crash_ai::ExternalVerdict>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let verdict = external_ai::analyze_file(&state, &sha)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(verdict))
 }
 
 // ───────────────────────── Гайды ─────────────────────────

@@ -512,11 +512,31 @@ fn purge_external_files(
 /// в реестре лаунчерных. Вызывается после purge, так что с включённым
 /// режимом очистки список почти всегда пуст — отчёт нужен, чтобы админ
 /// видел попытки.
+/// Лимиты античит-образцов: один файл не больше 8 МБ, на отчёт суммарно
+/// не больше 16 МБ. Файлы сверх лимита уходят метаданными без содержимого —
+/// сервер их не скачает, но хэш всё равно останется в отчёте.
+const SAMPLE_MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+const SAMPLE_MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Читает файл и кодирует в base64 для античит-образца. `None` — файл
+/// слишком большой или не читается (в отчёт пойдёт только метаданные).
+fn read_sample(path: &Path, budget: &mut u64) -> Option<String> {
+    let size = fs::metadata(path).ok()?.len();
+    if size > SAMPLE_MAX_FILE_BYTES || size > *budget {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    *budget -= size;
+    Some(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        &bytes,
+    ))
+}
+
 fn scan_external_packs(
     game_dir: &Path,
     registry: &crate::shaders::PackRegistry,
-) -> Vec<crate::backend::ExternalPackReport> {
-    let dir = game_dir.join("resourcepacks");
+) -> Vec<crate::backend::ExternalPackReport> {    let dir = game_dir.join("resourcepacks");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
@@ -526,6 +546,7 @@ fn scan_external_packs(
         .map(|name| name.to_ascii_lowercase())
         .collect();
     let mut reports = Vec::new();
+    let mut sample_budget = SAMPLE_MAX_TOTAL_BYTES;
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_file() {
@@ -543,7 +564,8 @@ fn scan_external_packs(
         let Ok(sha256) = crate::sha256::compute_sha256_file(&path) else {
             continue;
         };
-        reports.push(crate::backend::ExternalPackReport { filename, sha256 });
+        let content = read_sample(&path, &mut sample_budget);
+        reports.push(crate::backend::ExternalPackReport { filename, sha256, content });
         if reports.len() >= 32 {
             break;
         }
@@ -587,6 +609,7 @@ fn scan_external_mods(
         return Vec::new();
     };
     let mut reports = Vec::new();
+    let mut sample_budget = SAMPLE_MAX_TOTAL_BYTES;
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_file()
@@ -607,12 +630,14 @@ fn scan_external_mods(
         let Ok(sha256) = crate::sha256::compute_sha256_file(&path) else {
             continue;
         };
+        let content = read_sample(&path, &mut sample_budget);
         reports.push(crate::backend::ExternalModReport {
             jar_name,
             mod_id,
             name,
             version,
             sha256,
+            content,
         });
         if reports.len() >= 32 {
             break;

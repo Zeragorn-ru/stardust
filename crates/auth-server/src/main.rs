@@ -206,7 +206,6 @@ async fn main() {
         .route("/api/crash-history", get(crash_history))
         .route("/api/server/report-crash", post(report_server_crash))
         .route("/api/news/seen", post(update_news_seen))
-        .route("/api/report-external-mods", post(report_external_mods))
         // --- Yggdrasil / authlib-injector ---
         .route("/", get(ygg_meta))
         .route("/authserver/authenticate", post(ygg_authenticate))
@@ -230,9 +229,17 @@ async fn main() {
         .route("/api/server/customization", get(server_customization))
         .route("/api/server/telemetry", post(server_telemetry))
         .route("/textures/:hash", get(texture))
-        .with_state(state)
+        .with_state(state.clone())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(cors_layer());
+
+    // Отчёт о сторонних файлах несёт base64-образцы — ему нужен свой лимит
+    // тела, поэтому роут живёт отдельным подроутером.
+    let external_report = Router::new()
+        .route("/api/report-external-mods", post(report_external_mods))
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(EXTERNAL_REPORT_BODY_BYTES));
+    let app = app.merge(external_report);
 
     let addr = std::env::var("AUTH_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&addr)
@@ -319,6 +326,11 @@ const AUTH_RATE_WINDOW_SECS: u64 = 60;
 /// Лимит тела запроса. Дефолтный лимит axum (2 МБ) режет crash-репорты
 /// лаунчера: до четырёх текстовых полей по 900 КБ плюс JSON-экранирование.
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024; // 8 МБ
+
+// Отчёт о сторонних файлах несёт до 32 образцов в base64 (лимит лаунчера —
+// 16 МБ сырых байтов ≈ 22 МБ base64 + метаданные). Лимит применяется только
+// к этому роуту (см. route layer в main()).
+const EXTERNAL_REPORT_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// Максимальная длина пароля. Argon2 хеширует всё, что дали: без потолка
 /// мегабайтный «пароль» из запроса ложится в CPU на каждом логине. 512 байт
@@ -1891,6 +1903,10 @@ struct ExternalModEntry {
     name: Option<String>,
     version: Option<String>,
     sha256: String,
+    /// Античит-образец: сам JAR в base64 (опционально — лаунчер прикладывает
+    /// файл только если он уложился в лимиты).
+    #[serde(default)]
+    content: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1898,6 +1914,43 @@ struct ExternalModEntry {
 struct ExternalPackEntry {
     filename: String,
     sha256: String,
+    /// Образец пак-файла в base64 (см. ExternalModEntry.content).
+    #[serde(default)]
+    content: Option<String>,
+}
+
+/// Максимальный размер распакованного образца: лимит лаунчера — 8 МБ на
+/// файл, но и на сервере страхуемся от аномалий.
+const EXTERNAL_SAMPLE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// Сохраняет античит-образец из отчёта: дедуп по sha256 (файл с известным
+/// хэшем не перезаписывается — переименование не порождает второй копии).
+/// Ошибка сохранения не валит отчёт: метаданные важнее.
+async fn save_external_sample(
+    store: &store::Store,
+    kind: &str,
+    filename: &str,
+    sha256: &str,
+    username: Option<&str>,
+    content: Option<&str>,
+) {
+    let Some(content) = content else {
+        return;
+    };
+    // base64 стандартного алфавита; строгость к паддингу не критична.
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content.trim())
+        .unwrap_or_default();
+    if bytes.is_empty() || bytes.len() > EXTERNAL_SAMPLE_MAX_BYTES {
+        return;
+    }
+    if let Err(e) = store
+        .put_external_mod_file(sha256, kind, filename, &bytes, username)
+        .await
+    {
+        tracing::warn!("[external_mods] сохранение образца {sha256}: {e}");
+    }
 }
 
 async fn report_external_mods(
@@ -1919,6 +1972,19 @@ async fn report_external_mods(
         clean_alert_field(&account.username),
     );
     let mods = req.mods;
+    // Античит-образцы сохраняем сразу (до любых ранних выходов): даже если
+    // все моды в allowlist, содержимое файла может понадобиться позже.
+    for entry in mods.iter().take(32) {
+        save_external_sample(
+            &state.store,
+            "mod",
+            &entry.jar_name,
+            &entry.sha256,
+            Some(&account.username),
+            entry.content.as_deref(),
+        )
+        .await;
+    }
     let mut unapproved = Vec::new();
     for entry in mods.iter().take(32) {
         let mod_id = entry.mod_id.as_deref().unwrap_or(&entry.jar_name);
@@ -1997,6 +2063,17 @@ async fn report_external_mods(
     // Сторонние ресурспаки: отдельная запись журнала и уведомление админам
     // (без кнопки бана — пак сам по себе не повод).
     let packs = req.packs;
+    for entry in packs.iter().take(32) {
+        save_external_sample(
+            &state.store,
+            "resourcepack",
+            &entry.filename,
+            &entry.sha256,
+            Some(&account.username),
+            entry.content.as_deref(),
+        )
+        .await;
+    }
     if !packs.is_empty() {
         let mut pack_summary = format!(
             "📦 Обнаружены сторонние ресурспаки при запуске Minecraft\nИгрок: «{}»\n\n",
