@@ -84,6 +84,10 @@ function msptState(mspt: number): MetricState {
  * Точки графика онлайна с честными разрывами: телеметрия — выборка с
  * постоянным шагом, и если между сэмплами пауза заметно длиннее шага
  * (сервер лежал), вставляем null — линия рвётся, а не дорисовывает ноль.
+ *
+ * Шаг — медиана интервалов: одиночный дубль сэмпла (короткий интервал
+ * при рестарте) не должен ронять шаг и рассыпать весь дальнейший график
+ * в точки (бывший «бегущий минимум» именно так и врал).
  */
 function onlineChartPoints(samples: ServerTelemetry["samples"]): ChartPoint[] {
   const cutoff = Date.now() - WINDOW_HOURS * HOUR_MS;
@@ -92,19 +96,23 @@ function onlineChartPoints(samples: ServerTelemetry["samples"]): ChartPoint[] {
     .filter((point) => !Number.isNaN(point.t) && point.t >= cutoff)
     .sort((a, b) => a.t - b.t);
 
+  const gaps: number[] = [];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const gap = sorted[i].t - sorted[i - 1].t;
+    if (gap > 0) gaps.push(gap);
+  }
+  gaps.sort((a, b) => a - b);
+  const step = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
+
   const points: ChartPoint[] = [];
-  let step = 0;
   for (let i = 0; i < sorted.length; i += 1) {
-    const point = sorted[i];
-    if (i > 0) {
-      const gap = point.t - sorted[i - 1].t;
-      // Шаг оцениваем по медиане соседних интервалов (просто: бегущий минимум).
-      if (step === 0 || gap < step) step = gap;
-      if (step > 0 && gap > step * 3) {
+    if (i > 0 && step > 0) {
+      const gap = sorted[i].t - sorted[i - 1].t;
+      if (gap > step * 3) {
         points.push({ t: sorted[i - 1].t + gap / 2, v: null });
       }
     }
-    points.push(point);
+    points.push(sorted[i]);
   }
   return points;
 }
