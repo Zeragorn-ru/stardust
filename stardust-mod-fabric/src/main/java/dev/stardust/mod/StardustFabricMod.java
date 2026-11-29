@@ -32,6 +32,9 @@ public final class StardustFabricMod implements ModInitializer {
         LOGGER.info("Stardust shared mod initialized (fabric, env={})",
             FabricLoader.getInstance().getEnvironmentType());
 
+        // Оптимизация Blaze and Caves: события/тикеры вместо датапак-селекторов.
+        StardustBacapTuning.init();
+
         ServerLifecycleEvents.SERVER_STARTED.register(StardustServerLifecycle::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPED.register(StardustServerLifecycle::onServerStopped);
         ServerTickEvents.END_SERVER_TICK.register(StardustServerLifecycle::onServerTick);
@@ -50,6 +53,7 @@ public final class StardustFabricMod implements ModInitializer {
             StardustChatNotifications.onPlayerQuit(handler.getPlayer());
             // Кэш супер-челленджей не течёт между сессиями.
             StardustSuperChallengeHealth.forgetPlayer(handler.getPlayer().getUUID());
+            StardustBacapTuning.onPlayerDisconnect(handler.getPlayer().getUUID());
         });
 
         // Респавн после смерти (аналог PlayerEvent.Clone): счётчик HP-бонуса.

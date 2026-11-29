@@ -38,15 +38,8 @@ execute as @a at @s if entity @s[predicate=blazeandcave:vehicle/horse,advancemen
 execute as @a at @s if entity @s[predicate=blazeandcave:vehicle/nautilus,advancements={blazeandcave:biomes/submarine_fleet=false}] run function blazeandcave:advancement/check/submarine_fleet
 
 
-# # Unwanted Passenger
-execute as @a[gamemode=!spectator] at @s run function blazeandcave:advancement/unwanted_passenger
-
-
-# # Free Diver and Sleep with the Fishes (stay underwater)
-execute as @a[gamemode=!spectator] at @s run function blazeandcave:advancement/stay_underwater
-
-# # Captain America (stay in powder snow)
-execute as @a[gamemode=!spectator] at @s run function blazeandcave:advancement/captain_america
+# # Unwanted Passenger / Free Diver / Captain America
+# Перенесено в мод (StardustBacapTuning): per-player логика в секундном тикере.
 
 # # If leashing a boat, bac_leashing_boat score is set to 1 (used for Lead Zeppelin)
 scoreboard players set @a bac_leashing_boat 0
@@ -68,7 +61,7 @@ execute as @a[advancements={blazeandcave:mining/chestful_of_cobblestone=false}] 
 #tag @e[type=#minecraft:raiders,scores={bac_part_of_raid=1..}] add part_of_raid
 
 # # Full Stomach
-advancement grant @a[nbt={foodLevel:20,foodSaturationLevel:20.0f},gamemode=!spectator] only blazeandcave:farming/full_stomach
+# Перенесено в мод (StardustBacapTuning): чтение FoodData вместо NBT-сериализации игрока.
 
 # # Castaway
 # If the player eats dried kelp their score begins to go up once per second
@@ -149,8 +142,8 @@ execute as @a unless score @s bac_health matches 1 run scoreboard players set @s
 
 
 # # Art Gallery
-# If a player places a painting, it checks all paintings within 8 blocks
-execute as @a[scores={bac_painting=1..}] at @s run function blazeandcave:advancement/check/paintings
+# Перенесено в мод (StardustBacapTuning): критерии art_gallery выдаются при
+# установке картины напрямую (без 46 NBT-селекторов по картинам каждую секунду).
 
 
 # # A Piglin's Best Friend
@@ -158,43 +151,28 @@ execute as @a[scores={bac_painting=1..}] at @s run function blazeandcave:advance
 execute as @a[advancements={blazeandcave:technical/give_piglin_gold=true}] at @s run function blazeandcave:advancement/count/give_piglin_gold
 
 
-# # Reunion advancements
-# The Three Little Pigs
-execute as @a[gamemode=!spectator] at @s if entity @e[type=pig,predicate=blazeandcave:entity_variant/pig/cold,distance=..10] if entity @e[type=pig,predicate=blazeandcave:entity_variant/pig/warm,distance=..10] if entity @e[type=pig,predicate=blazeandcave:entity_variant/pig/temperate,distance=..10] run advancement grant @s only blazeandcave:animal/the_three_little_pigs
-
-# Beef Moover
-execute as @a[gamemode=!spectator] at @s if entity @e[type=cow,predicate=blazeandcave:entity_variant/cow/cold,distance=..10] if entity @e[type=cow,predicate=blazeandcave:entity_variant/cow/warm,distance=..10] if entity @e[type=cow,predicate=blazeandcave:entity_variant/cow/temperate,distance=..10] run advancement grant @s only blazeandcave:animal/beef_moover
-
-# Chick Buffet
-execute as @a[gamemode=!spectator] at @s if entity @e[type=chicken,predicate=blazeandcave:entity_variant/chicken/cold,distance=..10] if entity @e[type=chicken,predicate=blazeandcave:entity_variant/chicken/warm,distance=..10] if entity @e[type=chicken,predicate=blazeandcave:entity_variant/chicken/temperate,distance=..10] run advancement grant @s only blazeandcave:animal/chick_buffet
-
-# Family Reunion
-execute as @a[gamemode=!spectator] at @s if entity @e[type=husk,predicate=!blazeandcave:is_baby,distance=..10] if entity @e[type=zombie_villager,predicate=!blazeandcave:is_baby,distance=..10] if entity @e[type=drowned,predicate=!blazeandcave:is_baby,distance=..10] if entity @e[type=zombified_piglin,predicate=!blazeandcave:is_baby,distance=..10] if entity @e[type=zombie,predicate=!blazeandcave:is_baby,distance=..10] if entity @e[type=husk,predicate=blazeandcave:is_baby,distance=..10] if entity @e[type=zombie_villager,predicate=blazeandcave:is_baby,distance=..10] if entity @e[type=drowned,predicate=blazeandcave:is_baby,distance=..10] if entity @e[type=zombified_piglin,predicate=blazeandcave:is_baby,distance=..10] if entity @e[type=zombie,predicate=blazeandcave:is_baby,distance=..10] run advancement grant @s only blazeandcave:monsters/family_reunion
-
-# Bone-to-Party
-execute as @a[gamemode=!spectator] at @s if entity @e[type=skeleton_horse,distance=..10] if entity @e[type=wither,distance=..10] if entity @e[type=parched,distance=..10] if entity @e[type=stray,distance=..10] if entity @e[type=bogged,distance=..10] if entity @e[type=wither_skeleton,distance=..10] if entity @e[type=skeleton,distance=..10] run advancement grant @s only blazeandcave:monsters/bone_to_party
+# # Reunion advancements (Three Little Pigs, Beef Moover, Chick Buffet, Family
+# Reunion, Bone to Party) и Animal Kingdom
+# Перенесено в мод (StardustBacapTuning): один radius-запрос на игрока в секунду
+# вместо десятков @e-сканов на каждого игрока каждую секунду.
 
 # Jockey Jamboree
 execute as @a[gamemode=!spectator] at @s if entity @e[type=strider,predicate=blazeandcave:jockeys/strider,distance=..16] run function blazeandcave:advancement/check/jockey_jamboree
 
-# Animal Kingdom
-execute as @a[gamemode=!spectator] at @s if entity @e[type=mule,distance=..32] run function blazeandcave:advancement/check/animal_kingdom
+# Animal Kingdom — перенесено в мод (StardustBacapTuning)
 
 
 # # Not Afraid of Heights
 execute as @e[type=warden,predicate=blazeandcave:at_world_height] at @s run advancement grant @a[gamemode=!spectator,distance=..10] only blazeandcave:monsters/not_afraid_of_heights
 
 
-# # House of Freaks & Overwarden
-execute as @a[gamemode=!spectator] at @s if entity @e[type=warden,distance=..100] run function blazeandcave:advancement/count/wardens
+# # House of Freaks & Overwarden — перенесено в мод (StardustBacapTuning)
 
 
-# # Le creak, c'est chic
-execute as @a[gamemode=!spectator] at @s if entity @e[type=creaking,distance=..40] run function blazeandcave:advancement/count/creaking
+# # Le creak, c'est chic — перенесено в мод (StardustBacapTuning)
 
 
-# # Counting Sheep
-execute as @a[gamemode=!spectator] at @s if entity @e[type=sheep,distance=..16] run function blazeandcave:advancement/count/sheep
+# # Counting Sheep — перенесено в мод (StardustBacapTuning)
 
 
 # # Splatfest
@@ -202,8 +180,7 @@ execute as @e[type=egg,tag=!splatfest_tagged] run function blazeandcave:advancem
 execute as @a[gamemode=!spectator] at @s if entity @e[type=egg,distance=..48] run function blazeandcave:advancement/count/eggs
 
 
-# # Copper Golem Overlord
-execute as @a at @s if entity @e[type=copper_golem,distance=..10] run function blazeandcave:advancement/count/copper_golem
+# # Copper Golem Overlord — перенесено в мод (StardustBacapTuning)
 
 
 # # Redemption Arc
