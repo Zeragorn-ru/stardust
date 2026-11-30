@@ -7,6 +7,7 @@ import me.neznamy.tab.api.event.plugin.TabLoadEvent;
 import me.neznamy.tab.api.event.player.PlayerLoadEvent;
 import me.neznamy.tab.api.placeholder.PlaceholderManager;
 import me.neznamy.tab.api.placeholder.PlayerPlaceholder;
+import me.neznamy.tab.api.placeholder.ServerPlaceholder;
 import net.fabricmc.loader.api.FabricLoader;
 
 final class StardustTabIntegration {
@@ -17,6 +18,7 @@ final class StardustTabIntegration {
     private static volatile StardustBadgeConfig localFallback;
     private static volatile PlayerPlaceholder badgePlaceholder;
     private static volatile PlayerPlaceholder namePlaceholder;
+    private static volatile ServerPlaceholder stPlaceholder;
     private static volatile String authUrl;
     private static volatile int refreshSecs;
     private static volatile boolean debug;
@@ -139,9 +141,11 @@ final class StardustTabIntegration {
         // Удаляем старые если есть
         try { pm.unregisterPlaceholder("%stardust_badge%"); } catch (Exception ignored) {}
         try { pm.unregisterPlaceholder("%stardust_name%"); } catch (Exception ignored) {}
+        try { pm.unregisterPlaceholder("%st%"); } catch (Exception ignored) {}
 
         badgePlaceholder = null;
         namePlaceholder = null;
+        stPlaceholder = null;
 
         try {
             badgePlaceholder = pm.registerPlayerPlaceholder(
@@ -164,6 +168,20 @@ final class StardustTabIntegration {
             StardustFabricMod.LOGGER.info("Stardust TAB: %stardust_name% registered");
         } catch (Exception e) {
             StardustFabricMod.LOGGER.error("Stardust TAB: register %stardust_name% failed", e);
+            return;
+        }
+
+        // %st% — серверный (одинаков для всех): CPU steal time хоста из /proc/stat.
+        // Обновление раз в 5с — замер всегда за последний интервал.
+        try {
+            stPlaceholder = pm.registerServerPlaceholder(
+                    "%st%",
+                    5000,
+                    StardustStealTime::sample
+            );
+            StardustFabricMod.LOGGER.info("Stardust TAB: %st% registered (cpu steal time)");
+        } catch (Exception e) {
+            StardustFabricMod.LOGGER.error("Stardust TAB: register %st% failed", e);
             return;
         }
 
