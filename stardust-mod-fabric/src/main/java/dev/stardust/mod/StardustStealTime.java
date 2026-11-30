@@ -22,7 +22,7 @@ public final class StardustStealTime {
 
     private StardustStealTime() {}
 
-    /** «2.3%» или пустая строка, если /proc/stat недоступен или это первый замер. */
+    /** «2.3» (без %, число) или пустая строка, если /proc/stat недоступен или это первый замер. */
     public static synchronized String sample() {
         Path proc = Path.of("/proc/stat");
         if (!Files.isReadable(proc)) return "";
@@ -49,7 +49,7 @@ public final class StardustStealTime {
             prevSteal = steal;
 
             double percent = dSteal * 100.0 / dTotal;
-            return String.format("%.1f%%", percent);
+            return String.format("%.1f", percent);
         } catch (Exception e) {
             return "";
         }
