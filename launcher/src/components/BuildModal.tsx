@@ -13,6 +13,7 @@ import {
   searchShaders,
 } from "../api";
 import { formatBytes } from "../format";
+import { markEscapeConsumed } from "../escapeGuard";
 import Aurora from "./Aurora";
 import ModsSection from "./ModsSection";
 import { CrashHistoryPanel } from "./CrashHistoryModal";
@@ -54,6 +55,8 @@ export default function BuildModal({ initialTab = "mods", onClose, closing }: Pr
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       if (packsBusy) return;
+      // Escape потрачен на закрытие экрана сборки — не пусть останавливает сборку.
+      markEscapeConsumed();
       onCloseRef.current();
     }
     window.addEventListener("keydown", onKeyDown);

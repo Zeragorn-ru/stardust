@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DataDirectoryInfo, PlayerProfile, Progress, UpdateInfo } from "./types";
 import { checkUpdate, closeWindow, currentProfile, gameRunning, getDataDirectoryInfo, getSettings, logout, onCrashAiVerdict, onLauncherProgress, type CrashAiVerdict } from "./api";
 import { animationsEnabled, isOnboarded, setOnboarded } from "./preferences";
+import { markEscapeConsumed } from "./escapeGuard";
 import { isMac, isModKey } from "./platform";
 import { useSkin } from "./skin";
 import { useDelayedUnmount } from "./useDelayedUnmount";
@@ -185,6 +186,8 @@ export default function App() {
       // На экране новостей Escape возвращает на главный, а не закрывает окно.
       if (viewRef.current === "news") {
         e.preventDefault();
+        // Escape потрачен на выход из новостей — не пусть останавливает сборку.
+        markEscapeConsumed();
         navigateRef.current?.("main");
         return;
       }

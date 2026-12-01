@@ -28,6 +28,7 @@ import {
   saveSettings,
 } from "../api";
 import { useMotion } from "../motion";
+import { markEscapeConsumed } from "../escapeGuard";
 import { applyAppearance, rememberAppearance } from "../accent";
 import AccountSection from "./AccountSection";
 import ConfirmDialog, { type ConfirmRequest } from "./ConfirmDialog";
@@ -365,6 +366,8 @@ export default function SettingsScreen({
       if (logViewer || confirmReq) return; // модалки сами закроются
       if (document.querySelector(".modal-overlay, [aria-modal='true']")) return;
       e.preventDefault();
+      // Escape потрачен на выход из настроек — не пусть останавливает сборку.
+      markEscapeConsumed();
       if (!isDirty && !javaDownloading && updateStatus !== "installing" && !relocating) {
         onClose();
         return;

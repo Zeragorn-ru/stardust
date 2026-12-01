@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BanInfo, OptionalMod, PlayerProfile, PlayerStats, Progress, Settings } from "../types";
 import { accountInfo, abortBuild, currentProfile, getNewsHighlight, getSettings, getStats, getPlayerSkin, listOptionalMods, onStatsUpdated, openExternal, playGame, markNewsSeen, totalModCount, type CrashAiVerdict } from "../api";
 import { formatBytes } from "../format";
+import { escapeRecentlyConsumed } from "../escapeGuard";
 import { useDelayedUnmount } from "../useDelayedUnmount";
 import { hasUnviewedNew } from "../whatsNew";
 import { useSkin } from "../skin";
@@ -157,6 +158,11 @@ export default function MainScreen({
         e.preventDefault();
         void handlePlay();
       } else if (e.key === "Escape" && busy && activeLaunchId) {
+        // «esc-esc»: если только что закрыли экран-настройки (настройки,
+        // «Сборка», новости) по Escape — это нажатие на главный экран
+        // ещё «догоняет» выход, сборку не трогаем. Осознанный повторный
+        // Escape на главном останавливает сборку как раньше.
+        if (escapeRecentlyConsumed()) return;
         e.preventDefault();
         void abortBuild(activeLaunchId).catch((err) => {
           onProgressChange({ phase: "error", label: String(err), fraction: null });
