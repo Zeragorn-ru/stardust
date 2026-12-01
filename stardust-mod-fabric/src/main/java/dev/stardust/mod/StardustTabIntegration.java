@@ -229,12 +229,13 @@ final class StardustTabIntegration {
         if (pm == null) return;
 
         // Проверяем живы ли плейсхолдеры — TAB мог убить их при reload
-        boolean needReregister = badgePlaceholder == null || namePlaceholder == null;
+        boolean needReregister = badgePlaceholder == null || namePlaceholder == null || stPlaceholder == null;
         if (!needReregister) {
             try {
                 var b = pm.getPlaceholder("%stardust_badge%");
                 var n = pm.getPlaceholder("%stardust_name%");
-                needReregister = (b == null || n == null);
+                var s = pm.getPlaceholder("%st%");
+                needReregister = (b == null || n == null || s == null);
             } catch (Exception e) {
                 needReregister = true;
             }
