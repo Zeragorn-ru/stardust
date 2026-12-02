@@ -225,6 +225,15 @@ jobs:
       # ПОСЛЕ ⑧ signed build, ломало подпись .app — собранный образ
       # уходил в релиз с повреждённым codesign. Проверка ниже страхует от
       # рассинхрона копии в resources/ со scripts/ci/.
+      # Возвращаем default-keychain, изменённый шагом ⑦b (setup-macos-signing.sh
+      # ставит default на временный build.keychain-db). На self-hosted runner'е
+      # без этого шага машина владельца оставалась со «Связка ключей не найдена»
+      # во всех приложениях после релиза (falcon-8, 01.12.2026).
+      - name: "⑨a Restore default keychain (macOS)"
+        if: always() && matrix.id == 'macos' && steps.signing.outputs.available == 'true'
+        shell: bash
+        run: bash scripts/ci/restore-macos-keychain.sh
+
       - name: "⑨ Verify bundled update script (macOS)"
         if: matrix.id == 'macos'
         run: |

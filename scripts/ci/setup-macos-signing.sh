@@ -16,6 +16,13 @@ CERT_PATH="$RUNNER_TEMP/certificate.p12"
 
 echo "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
 
+# Запоминаем текущую default-связку: restore делает пост-шаг (restore-macos-keychain.sh).
+# Без этого на self-hosted runner'е default навсегда оставался на build.keychain-db,
+# который живёт только до конца джобы, — все приложения машины получали
+# «Связка ключей не найдена» (случилось на falcon-8, MyTonWallet и др.).
+PREV_KEYCHAIN=$(security default-keychain | sed -E 's/^[[:space:]]*"([^"]+)".*/\1/')
+echo "PREV_KEYCHAIN=$PREV_KEYCHAIN" >> "$GITHUB_ENV"
+
 security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 security default-keychain -s "$KEYCHAIN_PATH"
 security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
