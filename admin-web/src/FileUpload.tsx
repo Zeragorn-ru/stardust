@@ -65,6 +65,13 @@ interface QueueItem {
   path: string;
   /** Путь проставлен автоматически и следует за целевой папкой. */
   autoPath: boolean;
+  /**
+   * Папка, зафиксированная дропом на строку папки в дереве (FileManager).
+   * Не null — путь держится за этой папкой и НЕ следует за общей
+   * «Папкой назначения»: иначе смена цели в загрузчике перебрасывала бы
+   * уже брошенные в папку файлы.
+   */
+  dirOverride: string | null;
   overwrite: boolean;
   optional: boolean;
   enabledByDefault: boolean;
@@ -88,7 +95,7 @@ function relPath(file: File): string {
   return rel && rel.length > 0 ? rel : file.name;
 }
 
-function makeItem(file: File, dir: string): QueueItem {
+function makeItem(file: File, dir: string, pinned = false): QueueItem {
   const rel = relPath(file);
   const kind = guessKind(file.name);
   // Структуру папки сохраняем как есть под целевым каталогом. Дефолтный
@@ -102,6 +109,7 @@ function makeItem(file: File, dir: string): QueueItem {
     rel,
     path: computePath(rel, kind, dir),
     autoPath: true,
+    dirOverride: pinned ? dir : null,
     overwrite: true,
     optional: false,
     enabledByDefault: true,
@@ -115,8 +123,10 @@ function makeItem(file: File, dir: string): QueueItem {
 }
 
 export interface FileUploadHandle {
-  // Принимает содержимое drop'а из любого места файлового менеджера.
-  addFromDataTransfer: (dt: DataTransfer) => void;
+  // Принимает содержимое drop'а из любого места файлового менеджера;
+  // dirOverride — дроп прямо на строку папки дерева (файлы лягут в неё,
+  // независимо от общей «Папки назначения»).
+  addFromDataTransfer: (dt: DataTransfer, dirOverride?: string) => void;
   // Прокручивает страницу к очереди загрузки (после дропа на менеджер).
   scrollIntoQueue: () => void;
 }
@@ -187,23 +197,32 @@ export const FileUpload = forwardRef<
     );
   }
 
-  function addFiles(files: FileList | File[]) {
-    const arr = Array.from(files).map((f) => makeItem(f, targetDir));
+  function addFiles(files: FileList | File[], dirOverride?: string) {
+    const dir = dirOverride ?? targetDir;
+    const arr = Array.from(files).map((f) =>
+      makeItem(f, dir, dirOverride !== undefined),
+    );
     if (arr.length) {
       setItems((cur) => [...cur, ...arr]);
-      // Дроп на менеджер далеко от очереди: подтверждаем, что файлы приняты.
-      toast.info(`Добавлено в очередь: ${arr.length}`);
+      // Дроп на менеджер далеко от очереди: подтверждаем, что файлы приняты
+      // и куда именно они лягут.
+      toast.info(
+        dirOverride
+          ? `В папку ${dirOverride}/ добавлено: ${arr.length}`
+          : `Добавлено в очередь: ${arr.length}`,
+      );
     }
   }
 
   // Смена целевой папки перестраивает автопути очереди (пользовательские
-  // правки пути не трогаем); уже загружаемые/готовые строки не трогаем.
+  // правки пути не трогаем); строки с дропом в конкретную папку держатся
+  // за ней; уже загружаемые/готовые строки не трогаем.
   function changeTargetDir(dir: string) {
     setTargetDir(dir);
     setItems((cur) =>
       cur.map((it) =>
         it.autoPath && it.status !== "done" && it.status !== "uploading"
-          ? { ...it, path: computePath(it.rel, it.kind, dir) }
+          ? { ...it, path: computePath(it.rel, it.kind, it.dirOverride ?? dir) }
           : it,
       ),
     );
@@ -270,7 +289,7 @@ export const FileUpload = forwardRef<
 
   // Разбирает содержимое drop'а: рекурсивно обходит папки (если браузер даёт
   // файловые entry), иначе берёт плоский список файлов.
-  function addFromDataTransfer(dt: DataTransfer) {
+  function addFromDataTransfer(dt: DataTransfer, dirOverride?: string) {
     const dtItems = dt.items;
     const entries: FileSystemEntry[] = [];
     for (let i = 0; i < dtItems.length; i++) {
@@ -281,10 +300,10 @@ export const FileUpload = forwardRef<
       (async () => {
         const out: File[] = [];
         for (const entry of entries) await collectEntry(entry, "", out);
-        addFiles(out);
+        addFiles(out, dirOverride);
       })();
     } else if (dt.files.length) {
-      addFiles(dt.files);
+      addFiles(dt.files, dirOverride);
     }
   }
 
@@ -769,6 +788,8 @@ function TargetFolderPicker({
           </div>
           <p className="muted fm-target-hint">
             Загрузка папки сохраняет структуру подпапок внутри выбранной папки.
+            Файлы можно перетаскивать и прямо на строку папки в дереве файлов
+            ниже — они лягут в неё, независимо от цели, выбранной здесь.
           </p>
         </div>
       )}
@@ -798,9 +819,10 @@ function QueueRow({
 
   function changeKind(kind: string) {
     // Автопуть следует за типом (в корне файл подбирает папку по типу);
-    // правленый вручную путь не трогаем.
+    // правленый вручную путь не трогаем, дропнутая в папку строка — тоже.
     const patch: Partial<QueueItem> = { kind };
-    if (item.autoPath) patch.path = computePath(item.rel, kind, targetDir);
+    if (item.autoPath)
+      patch.path = computePath(item.rel, kind, item.dirOverride ?? targetDir);
     onPatch(patch);
   }
 

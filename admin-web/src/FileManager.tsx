@@ -4,7 +4,8 @@
 // (напр. `config/foo/bar.toml`). Дерево каталогов строится на лету из этих
 // путей и показывается раскрываемыми нодами: видно всю сборку целиком,
 // поиск/фильтры работают поверх плоского списка. Выбор целевой папки при
-// загрузке — в FileUpload (дерево + создание папки).
+// загрузке — в FileUpload (дерево + создание папки), а дроп файлов прямо
+// на строку папки в дереве кладёт их в неё независимо от общей цели.
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -280,6 +281,14 @@ export function FileManager({
   // Перетаскивание файлов на весь менеджер (а не только в зону загрузки).
   const uploadRef = useRef<FileUploadHandle>(null);
   const [dragDepth, setDragDepth] = useState(0);
+  // Папка под курсором при перетаскивании: дроп на её строку кладёт файлы
+  // прямо в неё (а не в общую «Папку назначения» загрузчика).
+  const [dragOverDir, setDragOverDir] = useState<string | null>(null);
+
+  // Драг покинул менеджер (или дроп случился вне папки) — гасим подсветку.
+  useEffect(() => {
+    if (dragDepth === 0) setDragOverDir((cur) => (cur === null ? cur : null));
+  }, [dragDepth]);
 
   // На ПК файлы можно бросать в любое место менеджера, не только в дропзону.
   function hasFiles(e: React.DragEvent): boolean {
@@ -839,8 +848,40 @@ export function FileManager({
       return (
         <Fragment key={node.path}>
           <div
-            className="fm-row folder"
+            className={`fm-row folder${dragOverDir === node.path ? " fm-drop-target" : ""}`}
             style={{ paddingLeft: depth * 18 }}
+            // Строка папки — drop-цель: файлы, брошенные на неё, попадают
+            // в эту папку (dirOverride в очереди загрузки).
+            onDragEnter={(e) => {
+              if (!hasFiles(e)) return;
+              e.preventDefault();
+              setDragOverDir(node.path);
+            }}
+            onDragOver={(e) => {
+              if (!hasFiles(e)) return;
+              e.preventDefault();
+              // Менеджерский dragover не нужен: глубину считает enter/leave.
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDragLeave={(e) => {
+              if (!hasFiles(e)) return;
+              // Переходы между детьми строки (иконка, текст) — не выход.
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              // Гасим только свою папку: dragenter соседа может уже сработать.
+              setDragOverDir((cur) => (cur === node.path ? null : cur));
+            }}
+            onDrop={(e) => {
+              if (!hasFiles(e)) return;
+              e.preventDefault();
+              // Без stopPropagation сработает дроп менеджера — файлы уйдут
+              // в общую целевую папку, а не в эту.
+              e.stopPropagation();
+              setDragOverDir(null);
+              uploadRef.current?.addFromDataTransfer(e.dataTransfer, node.path);
+              // Очередь ниже списка — без прокрутки дроп выглядит «пропавшим».
+              window.setTimeout(() => uploadRef.current?.scrollIntoQueue(), 150);
+            }}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               e.preventDefault();

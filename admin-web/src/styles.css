@@ -1468,6 +1468,15 @@ td.num {
     background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
+/* Строка папки под курсором при перетаскивании: файлы лягут в неё.
+   Дэш-рамка — как у .fm-dragging, но уже на конкретной папке. Вариант
+   с :hover — чтобы победить .fm-row:hover ниже по файлу. */
+.fm-row.fm-drop-target,
+.fm-row.fm-drop-target:hover {
+    border: 1px dashed var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
 .fm-toolbar {
     display: flex;
     align-items: center;
