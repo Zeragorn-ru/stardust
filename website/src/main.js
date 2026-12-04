@@ -19,6 +19,8 @@ function settle(target, markup) {
   target.classList.add('settle-in');
 }
 
+document.documentElement.classList.add('js');
+
 window.addEventListener('DOMContentLoaded', () => {
   const menu = document.querySelector('.menu-button');
   const nav = document.querySelector('nav');
@@ -36,12 +38,190 @@ window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('nav a, .site-header a[href^="#"], footer a[href^="#"], .hero a[href^="#"]').forEach((link) => link.addEventListener('click', closeMenu));
   document.querySelectorAll('[data-map-link]').forEach((link) => { if (mapUrl) link.href = mapUrl; });
   initCopyButtons();
+  initHeaderState();
+  initReveal();
+  initCardGlow();
+  initBoardTabs();
+  initDust();
+  initSkin();
   applyReleaseLinks();
   hydrateStatus();
   if (location.pathname.startsWith('/guides/') && location.pathname !== '/guides/') renderGuideDetail(decodeURIComponent(location.pathname.slice('/guides/'.length)));
   else loadGuides();
   loadLeaderboards();
 });
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Шапка получает рамку поярче, когда страница уехала вверх. */
+function initHeaderState() {
+  const header = document.querySelector('.site-header');
+  if (!header) return;
+  const update = () => header.classList.toggle('scrolled', window.scrollY > 12);
+  update();
+  window.addEventListener('scroll', update, { passive: true });
+}
+
+/** Плавное появление блоков при прокрутке; без IntersectionObserver всё просто видно. */
+function initReveal() {
+  const items = document.querySelectorAll('[data-reveal]');
+  if (!('IntersectionObserver' in window)) { items.forEach((item) => item.classList.add('in')); return; }
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('in');
+      observer.unobserve(entry.target);
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+  items.forEach((item) => observer.observe(item));
+}
+
+/** Световое пятно карточки следует за курсором (делегирование: гайды приходят позже). */
+function initCardGlow() {
+  document.addEventListener('pointermove', (event) => {
+    const card = event.target instanceof Element ? event.target.closest('.card, .guide-card') : null;
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+    card.style.setProperty('--my', `${event.clientY - rect.top}px`);
+  }, { passive: true });
+}
+
+/** Вкладки рейтинга: клик и стрелки, как в WAI-ARIA tabs. */
+function initBoardTabs() {
+  const tabs = [...document.querySelectorAll('[data-tab]')];
+  if (!tabs.length) return;
+  const select = (tab, focus = false) => {
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.setAttribute('aria-selected', String(active));
+      item.tabIndex = active ? 0 : -1;
+      const panel = document.querySelector(`[data-panel="${item.dataset.tab}"]`);
+      if (panel) panel.hidden = !active;
+    });
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', (event) => {
+      const keys = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 };
+      if (!(event.key in keys)) return;
+      event.preventDefault();
+      select(tabs[(keys[event.key] + tabs.length) % tabs.length], true);
+    });
+  });
+}
+
+/** Звёздная пыль на фоне: параллакс от курсора и прокрутки, пауза в фоновой вкладке. */
+function initDust() {
+  const canvas = document.querySelector('[data-dust]');
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return;
+  const palette = ['172,163,227', '129,140,192', '236,235,250', '255,231,163'];
+  let width = 0;
+  let height = 0;
+  let particles = [];
+  let targetX = 0;
+  let targetY = 0;
+  let pointerX = 0;
+  let pointerY = 0;
+  let frame = 0;
+
+  const build = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.round(Math.min(120, (width * height) / 13000));
+    particles = Array.from({ length: count }, () => {
+      const depth = 0.25 + Math.random() * 0.75;
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        depth,
+        radius: (0.5 + Math.random() * 1.5) * depth,
+        vx: (Math.random() - 0.5) * 0.1 * depth,
+        vy: -(0.04 + Math.random() * 0.16) * depth,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.006 + Math.random() * 0.02,
+        color: palette[Math.random() < 0.14 ? 3 : Math.floor(Math.random() * 3)],
+      };
+    });
+  };
+
+  const draw = (animate) => {
+    ctx.clearRect(0, 0, width, height);
+    pointerX += (targetX - pointerX) * 0.05;
+    pointerY += (targetY - pointerY) * 0.05;
+    const scroll = window.scrollY;
+    for (const p of particles) {
+      if (animate) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.phase += p.speed;
+      }
+      const x = (((p.x + pointerX * 46 * p.depth) % width) + width) % width;
+      const y = (((p.y - scroll * 0.07 * p.depth + pointerY * 46 * p.depth) % height) + height) % height;
+      const alpha = (0.2 + 0.8 * (0.5 + 0.5 * Math.sin(p.phase))) * p.depth;
+      ctx.fillStyle = `rgba(${p.color},${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  const loop = () => { draw(true); frame = requestAnimationFrame(loop); };
+  const start = () => { if (!frame && !reducedMotion()) frame = requestAnimationFrame(loop); };
+  const stop = () => { cancelAnimationFrame(frame); frame = 0; };
+
+  build();
+  draw(false);
+  window.addEventListener('resize', () => { build(); draw(false); });
+  document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));
+  window.addEventListener('pointermove', (event) => {
+    targetX = event.clientX / width - 0.5;
+    targetY = event.clientY / height - 0.5;
+  }, { passive: true });
+  start();
+}
+
+/** 3D-скин в hero. Тяжёлую библиотеку грузим после первой отрисовки; без WebGL остаётся статичная голова. */
+function initSkin() {
+  const host = document.querySelector('[data-skin]');
+  if (!host) return;
+  const mount = async () => {
+    try {
+      const { SkinViewer, IdleAnimation } = await import('skinview3d');
+      const canvas = document.createElement('canvas');
+      host.appendChild(canvas);
+      const viewer = new SkinViewer({
+        canvas,
+        width: host.clientWidth || 300,
+        height: host.clientHeight || 400,
+        skin: '/steve.png',
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        zoom: 0.78,
+      });
+      viewer.animation = new IdleAnimation();
+      viewer.controls.enableZoom = false;
+      viewer.controls.enablePan = false;
+      viewer.autoRotate = !reducedMotion();
+      viewer.autoRotateSpeed = 1.1;
+      host.classList.add('ready');
+      new ResizeObserver(() => {
+        if (host.clientWidth && host.clientHeight) viewer.setSize(host.clientWidth, host.clientHeight);
+      }).observe(host);
+      // Скин за пределами экрана не рендерим.
+      new IntersectionObserver(([entry]) => { viewer.renderPaused = !entry.isIntersecting; }).observe(host);
+    } catch {
+      /* WebGL недоступен или чанк не загрузился — остаётся запасная голова */
+    }
+  };
+  const defer = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 250));
+  defer(mount);
+}
 
 /** Кнопка копирования адреса сервера: label и иконка переключаются на время подтверждения. */
 function initCopyButtons() {
@@ -204,29 +384,50 @@ async function hydrateStatus() {
   if (players) players.textContent = 'см. в лаунчере';
 }
 
-/** Панель состава сборки в hero: строки из живого манифеста (/admin/manifest). */
+/** Состав сборки: плитки из живого манифеста (/admin/manifest) и чипы возле скина. */
 function renderBuildPanel(manifest) {
   const name = document.querySelector('[data-build-name]');
   const tag = document.querySelector('[data-build-tag]');
   const rows = document.querySelector('[data-build-rows]');
   if (name && manifest.name) name.textContent = manifest.name;
   if (tag && manifest.version) tag.textContent = manifest.version;
-  if (!rows) return;
   const files = Array.isArray(manifest.files) ? manifest.files : [];
   const mods = files.filter((file) => file.kind === 'mod').length;
   const optionalMods = files.filter((file) => file.kind === 'mod' && file.optional).length;
   const bytes = files.reduce((sum, file) => sum + (Number(file.size) || 0), 0);
   const loaderKind = manifest.loader?.kind ? formatLoaderKind(manifest.loader.kind) : '';
   const loaderVersion = manifest.loader?.version || '';
+  const loaderText = loaderKind ? `${loaderKind}${loaderVersion ? ` ${loaderVersion}` : ''}` : '';
+  const minecraft = manifest.loader?.minecraft || '';
   const profiles = Array.isArray(manifest.modProfiles) ? manifest.modProfiles : [];
+  setChip('minecraft', minecraft ? `Minecraft ${minecraft}` : '');
+  setChip('loader', loaderText);
+  setChip('mods', mods ? `${mods} ${pluralize(mods, ['мод', 'мода', 'модов'])}` : '');
+  if (!rows) return;
   const entries = [
-    ['Minecraft', manifest.loader?.minecraft || '—'],
-    ['Загрузчик', loaderKind ? `${loaderKind}${loaderVersion ? ` ${loaderVersion}` : ''}` : '—'],
-    ['Модов в сборке', `${mods}${optionalMods ? ` · ${optionalMods} на выбор` : ''}`],
-    ['Всего файлов', `${files.length} · ${formatBytes(bytes)}`],
+    ['Minecraft', minecraft || '—', ''],
+    ['Загрузчик', loaderText || '—', ''],
+    ['Модов в сборке', String(mods), optionalMods ? `${optionalMods} на выбор` : ''],
+    ['Всего файлов', String(files.length), formatBytes(bytes)],
   ];
-  if (profiles.length) entries.push(['Профили модов', profiles.map((profile) => profile.name).filter(Boolean).join(' / ') || '—']);
-  settle(rows, entries.map(([key, value]) => `<div class="build-row"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`).join(''));
+  if (profiles.length) entries.push(['Профили модов', profiles.map((profile) => profile.name).filter(Boolean).join(' / ') || '—', '']);
+  settle(rows, entries.map(([key, value, note]) => `<div class="build-row"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}${note ? `<small>${escapeHtml(note)}</small>` : ''}</dd></div>`).join(''));
+}
+
+/** Чип возле скина: пока данных нет — скрыт, чтобы не показывать пустые плашки. */
+function setChip(kind, text) {
+  const chip = document.querySelector(`[data-chip="${kind}"]`);
+  if (!chip) return;
+  chip.textContent = text;
+  chip.hidden = !text;
+}
+
+function pluralize(count, forms) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return forms[1];
+  return forms[2];
 }
 
 /** Манифест недоступен: вместо вечных скелетонов показываем, что состав подтянет лаунчер. */
@@ -257,7 +458,7 @@ async function loadGuides() {
   try {
     const guides = await fetchJson(`${adminBase}/public/guides`);
     if (!guides.length) { settle(target, '<p class="muted grid-note">Гайды скоро появятся.</p>'); return; }
-    settle(target, guides.slice(0, 6).map((guide) => `<a class="guide-card" href="/guides/${encodeURIComponent(guide.slug)}"><span>${escapeHtml(guide.category)}</span><h3>${escapeHtml(guide.title)}</h3><p>${escapeHtml(guide.excerpt || '')}</p><small>Читать гайд ${icon('arrow-out')}</small></a>`).join(''));
+    settle(target, guides.slice(0, 6).map((guide, index) => `<a class="guide-card${index === 0 ? ' guide-card--lead' : ''}" href="/guides/${encodeURIComponent(guide.slug)}"><span>${escapeHtml(guide.category)}</span><h3>${escapeHtml(guide.title)}</h3><p>${escapeHtml(guide.excerpt || '')}</p><small>Читать гайд ${icon('arrow-out')}</small></a>`).join(''));
   } catch { settle(target, '<p class="muted grid-note">Не удалось загрузить гайды. Попробуй обновить страницу.</p>'); }
 }
 
@@ -267,11 +468,25 @@ async function loadLeaderboards() {
   try {
     const data = await fetchJson(`${adminBase}/public/leaderboards`);
     targets.forEach((target) => {
-      const rows = (data[target.dataset.leaderboard] || []).slice(0, 10);
+      const category = target.dataset.leaderboard;
+      const rows = (data[category] || []).slice(0, 10);
       if (!rows.length) { settle(target, '<p class="muted">Пока недостаточно данных.</p>'); return; }
-      settle(target, rows.map((entry) => `<div class="leaderboard-row"><span class="leaderboard-rank">${entry.rank}</span><strong>${escapeHtml(entry.username)}</strong><span>${formatLeaderboardValue(target.dataset.leaderboard, entry.value)}</span></div>`).join(''));
+      const max = Math.max(...rows.map((entry) => Number(entry.value) || 0), 1);
+      settle(target, rows.map((entry, index) => {
+        const name = String(entry.username ?? '');
+        const share = Math.max(0.04, (Number(entry.value) || 0) / max);
+        const top = index < 3 ? ` leaderboard-row--top leaderboard-row--top-${index + 1}` : '';
+        return `<div class="leaderboard-row${top}" style="--w:${share.toFixed(3)}"><span class="leaderboard-rank">${escapeHtml(entry.rank ?? index + 1)}</span><span class="leaderboard-avatar" style="--h:${nameHue(name)}" aria-hidden="true">${escapeHtml(name.charAt(0).toUpperCase() || '?')}</span><strong>${escapeHtml(name)}</strong><span class="leaderboard-value">${formatLeaderboardValue(category, entry.value)}</span></div>`;
+      }).join(''));
     });
   } catch { targets.forEach((target) => { settle(target, '<p class="muted">Лидерборд пока недоступен.</p>'); }); }
+}
+
+/** Стабильный оттенок аватарки по нику: один игрок — один цвет. */
+function nameHue(name) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return 215 + (hash % 90);
 }
 
 function formatLeaderboardValue(category, value) {
@@ -288,19 +503,27 @@ async function renderGuideDetail(slug) {
   try {
     const guide = await fetchJson(`${adminBase}/public/guides/${encodeURIComponent(slug)}`);
     const author = guide.authorName || guide.author_name || 'Команда StarDust';
-    main.innerHTML = `<section class="guide-detail container"><a class="back-link" href="/#guides">${icon('arrow-left', true)} Все гайды</a><p class="kicker"><span class="tick" aria-hidden="true"></span>${escapeHtml(guide.category)}</p><h1>${escapeHtml(guide.title)}</h1><p class="guide-detail__excerpt">${escapeHtml(guide.excerpt || '')}</p><div class="guide-meta">${escapeHtml(author)} · обновлено ${formatDate(guide.updatedAt || guide.updated_at)}</div><article class="guide-content">${renderMarkdown(guide.markdown)}</article></section>`;
+    main.innerHTML = `<section class="guide-detail container"><a class="back-link" href="/#guides">${icon('arrow-left', true)} Все гайды</a><p class="kicker">${escapeHtml(guide.category)}</p><h1>${escapeHtml(guide.title)}</h1><p class="guide-detail__excerpt">${escapeHtml(guide.excerpt || '')}</p><div class="guide-meta">${escapeHtml(author)} · обновлено ${formatDate(guide.updatedAt || guide.updated_at)}</div><article class="guide-content">${renderMarkdown(guide.markdown)}</article></section>`;
   } catch {
     main.innerHTML = `<section class="guide-detail container"><a class="back-link" href="/#guides">${icon('arrow-left', true)} Все гайды</a><h1>Гайд не найден</h1><p class="muted">Проверь ссылку или вернись к списку гайдов.</p></section>`;
   }
 }
 
+/** Инлайн-разметка поверх уже экранированного текста: код, жирный, ссылки только http(s). */
+function inlineMarkdown(text) {
+  return text
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
 function renderMarkdown(markdown) {
   return escapeHtml(markdown).split(/\n{2,}/).map((block) => {
-    if (/^### /.test(block)) return `<h3>${block.slice(4)}</h3>`;
-    if (/^## /.test(block)) return `<h2>${block.slice(3)}</h2>`;
-    if (/^# /.test(block)) return `<h2>${block.slice(2)}</h2>`;
-    if (/^(?:- |\* )/m.test(block)) return `<ul>${block.split('\n').map((line) => `<li>${line.replace(/^(?:- |\* )/, '')}</li>`).join('')}</ul>`;
-    return `<p>${block.replace(/\n/g, '<br />')}</p>`;
+    if (/^### /.test(block)) return `<h3>${inlineMarkdown(block.slice(4))}</h3>`;
+    if (/^## /.test(block)) return `<h2>${inlineMarkdown(block.slice(3))}</h2>`;
+    if (/^# /.test(block)) return `<h2>${inlineMarkdown(block.slice(2))}</h2>`;
+    if (/^(?:- |\* )/m.test(block)) return `<ul>${block.split('\n').map((line) => `<li>${inlineMarkdown(line.replace(/^(?:- |\* )/, ''))}</li>`).join('')}</ul>`;
+    return `<p>${inlineMarkdown(block).replace(/\n/g, '<br />')}</p>`;
   }).join('');
 }
 

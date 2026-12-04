@@ -3,39 +3,52 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#060810" />
+  <meta name="theme-color" content="#070611" />
   <title>StarDust — приватный Minecraft-сервер</title>
   <meta name="description" content="StarDust — приватный Minecraft-сервер с собственной сборкой модов, лаунчером, картой и гайдами для игроков." />
+  <meta property="og:title" content="StarDust — приватный Minecraft-сервер" />
+  <meta property="og:description" content="Один лаунчер: сам скачает сборку, сверит файлы и запустит игру." />
+  <meta property="og:type" content="website" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" type="image/svg+xml" href="/stardust-logo.svg?v=palette-lunar" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=palette-lunar" />
+  <link rel="manifest" href="/manifest.json" />
 </head>
 <body>
   <!-- Иконки лежат один раз в спрайте: каждая ссылка наследует цвет через currentColor. -->
   <svg width="0" height="0" aria-hidden="true" style="position:absolute">
     <symbol id="i-arrow-out" viewBox="0 0 24 24"><path d="M7 17 17 7" /><path d="M9 7h8v8" /></symbol>
     <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14" /><path d="m5 12 7 7 7-7" /></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
     <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></symbol>
-    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16" /><path d="M4 12h16" /><path d="M4 17h16" /></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16" /><path d="M4 16h16" /></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12" /><path d="M18 6 6 18" /></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h9" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" /></symbol>
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" /><path d="M4 7.5 12 12l8-4.5" /><path d="M12 12v9" /></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" /></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" /><path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8" /></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z" /></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /></symbol>
   </svg>
 
-  <!-- Плёнка зерна: одна на весь сайт, не перехватывает клики. -->
-  <div class="grain" aria-hidden="true"><span class="grain__layer"></span></div>
+  <!-- Звёздная пыль: фиксированный фон, не перехватывает клики. -->
+  <canvas class="dust" data-dust aria-hidden="true"></canvas>
 
   <a class="skip-link" href="#start">К скачиванию</a>
+
   <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="StarDust — на главную"><img src="/stardust-logo.svg?v=palette-lunar" alt="" /><span>StarDust</span></a>
-      <nav aria-label="Основная навигация">
-        <a href="#guides"><span class="bracket">[</span>гайды<span class="bracket">]</span></a>
-        <a href="#leaderboards"><span class="bracket">[</span>рейтинг<span class="bracket">]</span></a>
-        <a href="#build"><span class="bracket">[</span>сборка<span class="bracket">]</span></a>
-        <a href="#start"><span class="bracket">[</span>скачать<span class="bracket">]</span></a>
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="StarDust — на главную"><img src="/stardust-logo.svg?v=palette-lunar" alt="" width="30" height="30" /><span>StarDust</span></a>
+      <nav id="site-nav" aria-label="Основная навигация">
+        <a href="#build">Сборка</a>
+        <a href="#guides">Гайды</a>
+        <a href="#leaderboards">Рейтинг</a>
+        <a href="#start">Скачать</a>
+        <a class="nav-map" data-map-link href="https://map.stardust-mc.xyz" target="_blank" rel="noopener">Карта <svg class="icon icon--thin" aria-hidden="true"><use href="#i-arrow-out" /></svg></a>
       </nav>
-      <a class="header-map" data-map-link href="https://map.stardust-mc.xyz" target="_blank" rel="noopener">Карта <svg class="icon icon--thin" aria-hidden="true"><use href="#i-arrow-out" /></svg></a>
-      <button class="menu-button" type="button" aria-label="Открыть меню" aria-expanded="false">
+      <a class="header-cta" href="#start" data-primary-download-mini>Играть</a>
+      <button class="menu-button" type="button" aria-label="Открыть меню" aria-expanded="false" aria-controls="site-nav">
         <svg class="icon icon--open" aria-hidden="true"><use href="#i-menu" /></svg>
         <svg class="icon icon--close" aria-hidden="true"><use href="#i-close" /></svg>
       </button>
@@ -43,67 +56,115 @@
   </header>
 
   <main id="top">
-    <!-- Hero открывается составом реальной сборки, а не декоративным числом. -->
+    <!-- ── Hero ── -->
     <section class="hero">
-      <div class="hero-floor" aria-hidden="true"></div>
-      <div class="container hero-inner">
+      <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="hero-status"><span class="status-dot" data-health-dot></span><span data-health-label>Проверяем сервер</span></p>
+          <p class="eyebrow"><span class="status-dot" data-health-dot></span><span data-health-label>Проверяем сервер</span></p>
           <h1 class="hero-title">
-            <span class="title-row">Один лаунчер</span>
-            <span class="title-row"><span class="block-word">Вся сборка</span></span>
-            <span class="title-row">Свой аккаунт</span>
+            <span class="line">Свой мир.</span>
+            <span class="line"><span class="grad">Одна кнопка.</span></span>
           </h1>
-          <p class="hero-lead"><span class="bracket">[</span> моды, конфиги и Java нужной версии: лаунчер скачает, сверит контрольные суммы и запустит сам <span class="bracket">]</span></p>
+          <p class="hero-lead">StarDust — приватный Minecraft-сервер со своей сборкой. Лаунчер сам скачает моды и нужную Java, сверит каждый файл и запустит игру.</p>
           <div class="hero-actions">
-            <a class="button button-dark" href="#start" data-primary-download>Скачать лаунчер <svg class="icon" aria-hidden="true"><use href="#i-arrow-down" /></svg></a>
-            <a class="button button-light" data-map-link href="https://map.stardust-mc.xyz" target="_blank" rel="noopener">Открыть карту <svg class="icon" aria-hidden="true"><use href="#i-arrow-out" /></svg></a>
+            <a class="button button-primary" href="#start" data-primary-download>Скачать лаунчер <svg class="icon" aria-hidden="true"><use href="#i-arrow-down" /></svg></a>
+            <a class="button button-ghost" data-map-link href="https://map.stardust-mc.xyz" target="_blank" rel="noopener">Открыть карту <svg class="icon" aria-hidden="true"><use href="#i-arrow-out" /></svg></a>
           </div>
           <p class="hero-meta"><span data-build-summary>Актуальная сборка загружается автоматически</span><span>Windows · macOS · Linux</span></p>
         </div>
 
-        <!-- Состав активной сборки: данные приходят из /admin/manifest. -->
-        <aside class="build-panel" id="build" aria-label="Состав актуальной сборки">
-          <div class="build-panel__bar">
-            <span class="build-face" role="img" aria-label="Скин игрока StarDust"></span>
-            <span class="build-panel__name" data-build-name>StarDust</span>
-            <span class="build-panel__tag" data-build-tag>сборка</span>
+        <!-- Сцена: 3D-скин по ленивой загрузке, до неё — статичная голова. -->
+        <div class="stage" aria-hidden="true">
+          <div class="stage-ring stage-ring--a"></div>
+          <div class="stage-ring stage-ring--b"></div>
+          <div class="stage-ring stage-ring--c"></div>
+          <div class="stage-glow"></div>
+          <div class="stage-skin" data-skin>
+            <span class="skin-fallback"></span>
           </div>
-          <dl class="build-rows" data-build-rows aria-busy="true">
-            <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
-            <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
-            <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
-            <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
-            <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
-          </dl>
-          <p class="build-panel__note">Состав обновляется вместе со сборкой. Лаунчер сверяет каждый файл по SHA-1.</p>
-        </aside>
+          <span class="chip chip--a" data-chip="minecraft" hidden></span>
+          <span class="chip chip--b" data-chip="loader" hidden></span>
+          <span class="chip chip--c" data-chip="mods" hidden></span>
+        </div>
       </div>
-    </section>
 
-    <section class="status-strip" aria-label="Состояние сервера">
-      <div class="container status-grid">
-        <div class="status-cell"><span>Сервер</span><strong data-server-status>Проверяем</strong></div>
-        <div class="status-cell"><span>Онлайн</span><strong data-server-players>—</strong></div>
-        <div class="status-cell"><span>Сборка</span><strong data-build-version>—</strong></div>
-        <div class="status-cell status-cell--wide">
-          <span>Адрес</span>
-          <strong>play.stardust-mc.xyz</strong>
-          <button class="copy-button" type="button" data-copy-value="play.stardust-mc.xyz">
-            <svg class="icon copy-button__icon" aria-hidden="true"><use href="#i-copy" /></svg>
-            <span data-copy-label>Скопировать</span>
-          </button>
+      <!-- Док состояния: данные приходят из /admin/health и /admin/manifest. -->
+      <div class="container">
+        <div class="dock" aria-label="Состояние сервера">
+          <div class="dock-cell"><span>Сервер</span><strong data-server-status>Проверяем</strong></div>
+          <div class="dock-cell"><span>Онлайн</span><strong data-server-players>—</strong></div>
+          <div class="dock-cell"><span>Сборка</span><strong data-build-version>—</strong></div>
+          <div class="dock-cell dock-cell--wide">
+            <span>Адрес</span>
+            <strong>play.stardust-mc.xyz</strong>
+            <button class="copy-button" type="button" data-copy-value="play.stardust-mc.xyz">
+              <svg class="icon copy-button__icon" aria-hidden="true"><use href="#i-copy" /></svg>
+              <span data-copy-label>Скопировать</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
 
+    <!-- ── Сборка ── -->
+    <section id="build" class="section container">
+      <div class="section-head" data-reveal>
+        <div>
+          <p class="section-label"><svg class="icon icon--thin" aria-hidden="true"><use href="#i-cube" /></svg>сборка</p>
+          <h2>Что внутри</h2>
+        </div>
+        <p class="section-head__text">Состав берётся из живого манифеста. Лаунчер сверяет каждый файл по SHA-1 и докачивает только то, что изменилось.</p>
+      </div>
+      <div class="build-card" data-reveal aria-label="Состав актуальной сборки">
+        <div class="build-card__bar">
+          <span class="build-face" role="img" aria-label="Скин игрока StarDust"></span>
+          <span class="build-card__name" data-build-name>StarDust</span>
+          <span class="build-card__tag" data-build-tag>сборка</span>
+        </div>
+        <dl class="build-rows" data-build-rows aria-busy="true">
+          <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
+          <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
+          <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
+          <div class="build-row build-row--skeleton"><dt><span class="skeleton skeleton-line"></span></dt><dd><span class="skeleton skeleton-line"></span></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <!-- ── Ритм игры ── -->
+    <section id="about" class="section container">
+      <div class="section-head" data-reveal>
+        <div>
+          <p class="section-label"><svg class="icon icon--thin" aria-hidden="true"><use href="#i-moon" /></svg>ритм игры</p>
+          <h2>Меньше шума, больше мира</h2>
+        </div>
+      </div>
+      <div class="bento">
+        <article class="card card--wide" data-reveal>
+          <svg class="icon icon--thin card-icon" aria-hidden="true"><use href="#i-moon" /></svg>
+          <h3>Свой темп</h3>
+          <p>Строй, исследуй и возвращайся к своим проектам тогда, когда удобно. Никто не гонит и не ждёт ивента.</p>
+        </article>
+        <article class="card" data-reveal>
+          <svg class="icon icon--thin card-icon" aria-hidden="true"><use href="#i-users" /></svg>
+          <h3>Свои люди</h3>
+          <p>Приватное сообщество, где знакомятся по игре, а не по случайному чату.</p>
+        </article>
+        <article class="card" data-reveal>
+          <svg class="icon icon--thin card-icon" aria-hidden="true"><use href="#i-bolt" /></svg>
+          <h3>Один клик</h3>
+          <p>Лаунчер сам скачает сборку, проверит файлы и запустит Minecraft.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ── Гайды ── -->
     <section id="guides" class="section container">
-      <div class="section-head">
-        <h2><span class="title-row">С чего</span><span class="title-row">начать</span></h2>
-        <div class="section-head__aside">
-          <p class="section-label"><span class="tick" aria-hidden="true"></span>база знаний</p>
-          <p>Короткие инструкции от команды и игроков: установка лаунчера, первый вход, маршруты по миру.</p>
+      <div class="section-head" data-reveal>
+        <div>
+          <p class="section-label"><svg class="icon icon--thin" aria-hidden="true"><use href="#i-book" /></svg>база знаний</p>
+          <h2>С чего начать</h2>
         </div>
+        <p class="section-head__text">Короткие инструкции от команды и игроков: установка лаунчера, первый вход, маршруты по миру.</p>
       </div>
       <div class="guide-grid" data-guides aria-busy="true" aria-label="Гайды загружаются">
         <div class="guide-card guide-card--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div>
@@ -113,89 +174,82 @@
       </div>
     </section>
 
-    <section id="community" class="section section-muted">
-      <div class="container split">
-        <div>
-          <p class="section-label"><span class="tick" aria-hidden="true"></span>ритм игры</p>
-          <h2><span class="title-row">Меньше шума,</span><span class="title-row">больше мира</span></h2>
-        </div>
-        <div class="principles">
-          <article><h3>Свой темп</h3><p>Строй, исследуй и возвращайся к своим проектам тогда, когда удобно.</p></article>
-          <article><h3>Свои люди</h3><p>Приватное сообщество, где знакомятся по игре, а не по случайному чату.</p></article>
-          <article><h3>Один клик</h3><p>Лаунчер сам скачает сборку, проверит файлы и запустит Minecraft.</p></article>
-        </div>
-      </div>
-    </section>
-
+    <!-- ── Рейтинг ── -->
     <section id="leaderboards" class="section container">
-      <div class="section-head">
-        <h2><span class="title-row">Игра</span><span class="title-row">в цифрах</span></h2>
-        <div class="section-head__aside">
-          <p class="section-label"><span class="tick" aria-hidden="true"></span>статистика</p>
-          <p>Данные обновляются из игровых профилей. В рейтинг попадают только активные незаблокированные аккаунты.</p>
+      <div class="section-head" data-reveal>
+        <div>
+          <p class="section-label"><svg class="icon icon--thin" aria-hidden="true"><use href="#i-bolt" /></svg>статистика</p>
+          <h2>Игра в цифрах</h2>
         </div>
+        <p class="section-head__text">Данные обновляются из игровых профилей. В рейтинг попадают только активные незаблокированные аккаунты.</p>
       </div>
-      <div class="leaderboard-grid">
-        <div class="leaderboard-card">
-          <div class="leaderboard-card__head"><strong>Время в игре</strong><span>топ-10</span></div>
-          <div class="leaderboard-list" data-leaderboard="playtime"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
+      <div class="board" data-reveal>
+        <div class="board-tabs" role="tablist" aria-label="Категории рейтинга">
+          <button class="board-tab" type="button" role="tab" id="tab-playtime" aria-selected="true" aria-controls="panel-playtime" data-tab="playtime">Время в игре</button>
+          <button class="board-tab" type="button" role="tab" id="tab-deaths" aria-selected="false" aria-controls="panel-deaths" data-tab="deaths" tabindex="-1">Больше смертей</button>
+          <button class="board-tab" type="button" role="tab" id="tab-blocksMined" aria-selected="false" aria-controls="panel-blocksMined" data-tab="blocksMined" tabindex="-1">Блоков добыто</button>
+          <button class="board-tab" type="button" role="tab" id="tab-distance" aria-selected="false" aria-controls="panel-distance" data-tab="distance" tabindex="-1">Дистанция</button>
         </div>
-        <div class="leaderboard-card">
-          <div class="leaderboard-card__head"><strong>Больше смертей</strong><span>топ-10</span></div>
-          <div class="leaderboard-list" data-leaderboard="deaths"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
+        <div class="board-panel" role="tabpanel" id="panel-playtime" aria-labelledby="tab-playtime" data-panel="playtime">
+          <div class="leaderboard-list" data-leaderboard="playtime" aria-busy="true"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
         </div>
-        <div class="leaderboard-card">
-          <div class="leaderboard-card__head"><strong>Блоков добыто</strong><span>топ-10</span></div>
-          <div class="leaderboard-list" data-leaderboard="blocksMined"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
+        <div class="board-panel" role="tabpanel" id="panel-deaths" aria-labelledby="tab-deaths" data-panel="deaths" hidden>
+          <div class="leaderboard-list" data-leaderboard="deaths" aria-busy="true"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
         </div>
-        <div class="leaderboard-card">
-          <div class="leaderboard-card__head"><strong>Дистанция</strong><span>топ-10</span></div>
-          <div class="leaderboard-list" data-leaderboard="distance"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
+        <div class="board-panel" role="tabpanel" id="panel-blocksMined" aria-labelledby="tab-blocksMined" data-panel="blocksMined" hidden>
+          <div class="leaderboard-list" data-leaderboard="blocksMined" aria-busy="true"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
+        </div>
+        <div class="board-panel" role="tabpanel" id="panel-distance" aria-labelledby="tab-distance" data-panel="distance" hidden>
+          <div class="leaderboard-list" data-leaderboard="distance" aria-busy="true"><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div><div class="leaderboard-row leaderboard-row--skeleton" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line"></span></div></div>
         </div>
       </div>
     </section>
 
+    <!-- ── Скачать ── -->
     <section id="start" class="section container start-section">
-      <div class="section-head">
-        <h2><span class="title-row">Три шага</span><span class="title-row">до игры</span></h2>
-        <div class="section-head__aside">
-          <p class="section-label"><span class="tick" aria-hidden="true"></span>старт</p>
-          <p data-release-status role="status">Ищем последний релиз лаунчера на GitHub…</p>
-        </div>
-      </div>
-      <div class="download-card">
+      <div class="section-head" data-reveal>
         <div>
-          <p class="section-label"><span class="tick" aria-hidden="true"></span>последняя версия</p>
-          <h3 data-download-title>Скачать StarDust Launcher</h3>
+          <p class="section-label"><svg class="icon icon--thin" aria-hidden="true"><use href="#i-arrow-down" /></svg>старт</p>
+          <h2>Три шага до игры</h2>
+        </div>
+        <p class="section-head__text" data-release-status role="status">Ищем последний релиз лаунчера на GitHub…</p>
+      </div>
+      <div class="download" data-reveal>
+        <div class="download-intro">
+          <p class="section-label">последняя версия</p>
+          <h3 data-download-title>StarDust Launcher</h3>
           <p data-download-hint>Выбери установщик для своей системы. Ссылка обновляется автоматически.</p>
         </div>
         <div class="download-links">
-          <a class="download-link" data-platform="windows" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener">Windows <small>.exe</small></a>
-          <a class="download-link" data-platform="macos" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener">macOS <small>.dmg</small></a>
-          <a class="download-link" data-platform="linux" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener">Linux <small>.AppImage / .deb</small></a>
+          <a class="download-link" data-platform="windows" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener"><span>Windows</span><small>.exe</small></a>
+          <a class="download-link" data-platform="macos" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener"><span>macOS</span><small>.dmg</small></a>
+          <a class="download-link" data-platform="linux" href="https://github.com/Zeragorn-ru/stardust/releases/tag/launcher-stable" target="_blank" rel="noopener"><span>Linux</span><small>.AppImage / .deb</small></a>
         </div>
       </div>
       <!-- Шаги — настоящая последовательность, поэтому нумерация уместна. -->
-      <div class="steps">
-        <article><span class="step-index">01</span><h3>Скачай</h3><p>Выбери файл под свою систему.</p></article>
-        <article><span class="step-index">02</span><h3>Войди</h3><p>Создай аккаунт или используй свой.</p></article>
-        <article><span class="step-index">03</span><h3>Играй</h3><p>Остальное лаунчер сделает сам.</p></article>
-      </div>
+      <ol class="steps" data-reveal>
+        <li><span class="step-index">01</span><h3>Скачай</h3><p>Выбери файл под свою систему.</p></li>
+        <li><span class="step-index">02</span><h3>Войди</h3><p>Создай аккаунт или используй свой.</p></li>
+        <li><span class="step-index">03</span><h3>Играй</h3><p>Остальное лаунчер сделает сам.</p></li>
+      </ol>
     </section>
   </main>
 
   <footer>
     <div class="container footer-inner">
-      <a class="brand" href="#top"><img src="/stardust-logo.svg?v=palette-lunar" alt="" /><span>StarDust</span></a>
+      <a class="brand" href="#top"><img src="/stardust-logo.svg?v=palette-lunar" alt="" width="26" height="26" /><span>StarDust</span></a>
       <div class="footer-links">
+        <a href="#build">Сборка</a>
         <a href="#guides">Гайды</a>
         <a href="#leaderboards">Рейтинг</a>
         <a data-map-link href="https://map.stardust-mc.xyz" target="_blank" rel="noopener">Карта</a>
         <a href="#start">Скачать</a>
+        <a href="https://github.com/Zeragorn-ru/stardust" target="_blank" rel="noopener">GitHub</a>
       </div>
       <small>© 2026 StarDust</small>
     </div>
   </footer>
+
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>
