@@ -373,7 +373,7 @@ impl Store {
         if !locked {
             return Ok(None);
         }
-        let result = job(&mut *conn).await;
+        let result = job(&mut conn).await;
         // Снимаем лок на ТОМ ЖЕ соединении, что его взял: pg_advisory_unlock
         // с другой сессии блокировку не снимает. Выполняется и при ошибке job.
         let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(0x53465450)")
