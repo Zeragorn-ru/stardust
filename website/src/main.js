@@ -193,15 +193,27 @@ function initSkin() {
   const host = document.querySelector('[data-skin]');
   if (!host) return;
   const mount = async () => {
-    // Ник витринного игрока: плашка появляется только когда скин его.
     const nameTag = document.createElement('span');
     nameTag.className = 'skin-name';
     nameTag.hidden = true;
     host.prepend(nameTag);
-    const showcase = await fetchJson(`${adminBase}/public/site-showcase`).catch(() => null);
-    const skinUrl = showcase?.username
-      ? `${adminBase}/public/site-showcase/skin`
-      : '/steve.png';
+    // Один запрос на PNG: ник и модель едут в заголовках, так что ник
+    // гарантированно тот же, что и скин (иначе два random-запроса вернут
+    // разных игроков).
+    let showcase = null;
+    try {
+      const response = await fetch(`${adminBase}/public/site-showcase/skin`);
+      if (response.ok) {
+        const username = response.headers.get('x-showcase-username');
+        showcase = {
+          url: URL.createObjectURL(await response.blob()),
+          username: username ? decodeURIComponent(username) : null,
+        };
+      }
+    } catch {
+      /* сеть/API недоступны — остаётся Steve */
+    }
+    const skinUrl = showcase?.url || '/steve.png';
     if (showcase?.username) {
       nameTag.textContent = showcase.username;
       nameTag.hidden = false;
@@ -381,8 +393,10 @@ async function hydrateStatus() {
   const players = document.querySelector('[data-server-players]');
   const version = document.querySelector('[data-build-version]');
   const summary = document.querySelector('[data-build-summary]');
-  const [health, manifest] = await Promise.allSettled([fetchJson(`${adminBase}/health`), fetchJson(`${adminBase}/manifest`)]);
-  const online = health.status === 'fulfilled';
+  // health отвечает text/plain «ok» — JSON-парсинг здесь всегда падал бы,
+  // поэтому просто проверяем HTTP-статус.
+  const [health, manifest] = await Promise.allSettled([fetchOk(`${adminBase}/health`), fetchJson(`${adminBase}/manifest`)]);
+  const online = health.status === 'fulfilled' && health.value;
   if (dot) dot.classList.toggle('offline', !online);
   if (label) label.textContent = online ? 'Сервер доступен' : 'Статус временно недоступен';
   if (server) server.textContent = online ? 'Онлайн' : 'Нет ответа';
@@ -546,3 +560,6 @@ function renderMarkdown(markdown) {
 function formatDate(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); }
 function escapeHtml(value) { return String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char])); }
 async function fetchJson(url) { const response = await fetch(url, { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error(`Request failed: ${response.status}`); return response.json(); }
+
+/** Проверка доступности без разбора тела: resolve = сервер жив. */
+async function fetchOk(url) { const response = await fetch(url); return response.ok; }

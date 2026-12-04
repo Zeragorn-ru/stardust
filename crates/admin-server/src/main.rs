@@ -571,7 +571,6 @@ async fn main() {
         .route("/public/guides", get(public_guides))
         .route("/public/guides/:slug", get(public_guide))
         .route("/public/leaderboards", get(public_leaderboards))
-        .route("/public/site-showcase", get(public_site_showcase))
         .route("/public/site-showcase/skin", get(public_site_showcase_skin))
         .route("/public/seasons", get(public_seasons))
         .route(
@@ -6474,24 +6473,11 @@ async fn public_leaderboards(
     }))
 }
 
-/// Публичная витрина: случайный игрок, давший согласие на показ скина и ника
-/// на сайте. PNG отдаётся отдельным роутом (`/public/site-showcase/skin`),
-/// чтобы браузер кешировал его независимо от выбора игрока.
-async fn public_site_showcase(
-    State(state): State<Shared>,
-) -> Result<Json<SiteShowcaseDto>, ApiError> {
-    let picked = state
-        .store
-        .random_site_showcase()
-        .await
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Нет игроков в витрине"))?;
-    Ok(Json(SiteShowcaseDto {
-        username: picked.1,
-    }))
-}
-
-/// PNG скина текущего витринного игрока. Кешируем коротко: за TTL игрок на
-/// витрине может смениться, но и скин у того же игрока может обновиться.
+/// PNG скина текущего витринного игрока. Ник и модель кладём в заголовки —
+/// сайт делает один запрос, и ник гарантированно совпадает со скином
+/// (каждый вызов random_site_showcase выбирает игрока заново). Кешируем
+/// коротко: за TTL игрок на витрине может смениться, но и скин у того же
+/// игрока может обновиться.
 async fn public_site_showcase_skin(
     State(state): State<Shared>,
 ) -> Result<Response, ApiError> {
@@ -6504,6 +6490,13 @@ async fn public_site_showcase_skin(
         protocol::SkinModel::Slim => "slim",
         protocol::SkinModel::Classic => "classic",
     };
+    // Ники с не-ASCII (эмодзи и т.п.) нельзя класть в заголовок как есть —
+    // кодируем: JS-сторона декодирует decodeURIComponent.
+    let username = percent_encoding::utf8_percent_encode(
+        &picked.1,
+        percent_encoding::NON_ALPHANUMERIC,
+    )
+    .to_string();
     Ok((
         StatusCode::OK,
         [
@@ -6513,15 +6506,11 @@ async fn public_site_showcase_skin(
                 "public, max-age=60",
             ),
             (header::HeaderName::from_static("x-skin-model"), model),
+            (header::HeaderName::from_static("x-showcase-username"), &username),
         ],
         picked.2,
     )
         .into_response())
-}
-
-#[derive(Serialize)]
-struct SiteShowcaseDto {
-    username: String,
 }
 
 async fn public_guides(
