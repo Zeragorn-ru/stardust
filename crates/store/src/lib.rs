@@ -343,28 +343,47 @@ impl Store {
         })
     }
 
-    /// Acquire advisory lock for SFTP operations.
+    /// Выполняет `job`, удерживая сессионную advisory-блокировку SFTP на
+    /// выделенном из пула соединении, и снимает блокировку до возврата —
+    /// включая пути с ошибкой.
     ///
-    /// Uses `pg_try_advisory_lock` with a fixed lock ID (0x53465450 = "SFTP" in hex).
-    /// Returns `true` if lock acquired, `false` if already held by another process.
-    /// Callers MUST release the lock via `release_sftp_lock()` after use.
+    /// `pg_try_advisory_lock` привязана к СЕССИИ (соединению), а не к запросу:
+    /// если выполнять её через пул (`fetch_one(&pool)`), соединение возвращается
+    /// в пул с непогашенным локом. После первого же такого вызова блокировка
+    /// оставалась занятой навсегда: следующие попытки получали из пула другое
+    /// соединение, и `try_lock` возвращал им false. Из-за этого сброс отпечатка
+    /// кнопкой в админке молча не делал ничего, а TOFU-пиннинг auth-server
+    /// пропускался при каждом тике. Лок переживает и рестарт взявшего его
+    /// процесса — пока живо соединение в пуле.
     ///
-    /// This prevents race conditions between:
-    /// - auth-server SFTP sync (every 15 min) and admin-server fingerprint reset
-    /// - concurrent fingerprint reads/writes during server key rotation
-    pub async fn acquire_sftp_lock(&self) -> Result<bool, StoreError> {
-        let result: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(0x53465450)")
-            .fetch_one(&self.pool)
+    /// Возвращает `Ok(None)`, если блокировка сейчас занята другой операцией
+    /// (идёт SFTP-синхронизация статистики или параллельный сброс).
+    pub async fn with_sftp_lock<T, F>(&self, job: F) -> Result<Option<T>, StoreError>
+    where
+        F: for<'c> FnOnce(
+            &'c mut sqlx::PgConnection,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<T, StoreError>> + Send + 'c>,
+        >,
+    {
+        let mut conn = self.pool.acquire().await?;
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(0x53465450)")
+            .fetch_one(&mut *conn)
             .await?;
-        Ok(result)
-    }
-
-    /// Release advisory lock for SFTP operations.
-    pub async fn release_sftp_lock(&self) -> Result<(), StoreError> {
-        sqlx::query("SELECT pg_advisory_unlock(0x53465450)")
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        if !locked {
+            return Ok(None);
+        }
+        let result = job(&mut *conn).await;
+        // Снимаем лок на ТОМ ЖЕ соединении, что его взял: pg_advisory_unlock
+        // с другой сессии блокировку не снимает. Выполняется и при ошибке job.
+        let unlocked: bool = sqlx::query_scalar("SELECT pg_advisory_unlock(0x53465450)")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap_or(false);
+        if !unlocked {
+            tracing::warn!("[sftp] advisory lock не снялся штатно");
+        }
+        result.map(Some)
     }
 
     /// For every migration that is already applied in the database, ensure the

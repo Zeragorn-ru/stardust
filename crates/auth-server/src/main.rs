@@ -2570,30 +2570,19 @@ async fn refresh_playtime_once(state: &AppState) -> Result<(), String> {
         };
     // Первый коннект к этому хосту — запоминаем отпечаток (TOFU), чтобы
     // дальше отличать смену ключа (MITM) от легитимной перестановки сервера.
+    // Пиннинг целиком под advisory-блокировкой (pin_sftp_host_fingerprint):
+    // pair acquire/release через пул оставлял сессионный pg_advisory_lock
+    // на вернувшемся в пул соединении навсегда — после этого и наш пиннинг,
+    // и ручной сброс отпечатка в admin-server молча пропускались.
     if pinned_fp.is_none() {
-        // Acquire advisory lock to prevent race with admin-server fingerprint reset
-        let locked = state
-            .store
-            .acquire_sftp_lock()
-            .await
-            .map_err(|e| format!("db lock: {e}"))?;
-        if locked {
-            let fp = seen_fp.lock().await.clone();
-            if let Some(fp) = fp {
-                if let Err(e) = state
-                    .store
-                    .set_setting(store::SETTING_SFTP_HOST_FINGERPRINT, &fp)
-                    .await
-                {
-                    tracing::warn!("не удалось запиннить отпечаток SFTP-хоста: {e:?}");
-                } else {
-                    tracing::info!("[sftp] отпечаток ключа хоста запиннен (TOFU)");
-                }
+        if let Some(fp) = seen_fp.lock().await.clone() {
+            match state.store.pin_sftp_host_fingerprint(&fp).await {
+                Ok(true) => tracing::info!("[sftp] отпечаток ключа хоста запиннен (TOFU)"),
+                Ok(false) => tracing::warn!(
+                    "[sftp] advisory lock занят — TOFU-пиннинг отпечатка отложен до следующего подключения"
+                ),
+                Err(e) => tracing::warn!("не удалось запиннить отпечаток SFTP-хоста: {e:?}"),
             }
-            // Release lock immediately after TOFU write
-            let _ = state.store.release_sftp_lock().await;
-        } else {
-            tracing::warn!("[sftp] Не удалось получить advisory lock — пропущен TOFU-запись отпечатка");
         }
     }
     let ok = ssh

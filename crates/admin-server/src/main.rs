@@ -3040,51 +3040,60 @@ fn sftp_password_present(password: &str) -> bool {
 /// - auth-server: удаляет `SETTING_SFTP_HOST_FINGERPRINT` из БД
 /// - admin-server: удаляет `known_hosts.json` и очищает `PENDING_HOST_KEYS`
 ///
-/// Lock на время сброса, чтобы не гонять reset_sftp_fingerprint
-/// параллельно с SFTP-тиком (auth-server refresh_playtime_once).
+/// Критическая секция целиком выполняется под advisory-блокировкой
+/// (with_sftp_lock держит одно соединение и снимает лок до выхода) —
+/// чтобы не гонять сброс параллельно с SFTP-тиком auth-server
+/// (refresh_playtime_once) и его TOFU-пиннингом.
 async fn reset_sftp_fingerprint(state: &Shared) -> Result<(), ApiError> {
-    // 1. Acquire advisory lock to prevent race with auth-server SFTP sync
-    let locked = state.store.acquire_sftp_lock().await.map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("lock error: {e}"),
-        )
-    })?;
-    if !locked {
-        tracing::warn!("[sftp] Не удалось получить advisory lock — сброс отложен");
-        return Ok(());
-    }
-    // Lock будет освобождён при выходе из функции (drop)
-
-    // 2. Для auth-server: удалить отпечаток из БД
-    state
+    // Arc клонируем в замыкание по значению: боксированное будущее под
+    // for<'c> не может захватывать ссылку с внешним временем жизни.
+    let shared = state.clone();
+    let result = state
         .store
-        .delete_setting(SETTING_SFTP_HOST_FINGERPRINT)
-        .await
-        .map_err(internal)?;
+        .with_sftp_lock(move |conn| {
+            Box::pin(async move {
+                // 1. Для auth-server: удалить отпечаток из БД.
+                shared
+                    .store
+                    .delete_setting_on(conn, SETTING_SFTP_HOST_FINGERPRINT)
+                    .await?;
 
-    // 3. Для admin-server: удалить known_hosts.json
-    let known_hosts_path = state.modpack_dir.join("known_hosts.json");
-    if known_hosts_path.exists() {
-        std::fs::remove_file(&known_hosts_path).map_err(|e| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("failed to remove known_hosts.json: {e}"),
-            )
-        })?;
+                // 2. Для admin-server: удалить known_hosts.json.
+                let known_hosts_path = shared.modpack_dir.join("known_hosts.json");
+                if known_hosts_path.exists() {
+                    std::fs::remove_file(&known_hosts_path).map_err(|e| {
+                        store::StoreError::Backend(format!(
+                            "не удалось удалить known_hosts.json: {e}"
+                        ))
+                    })?;
+                }
+
+                // 3. Для admin-server: очистить PENDING_HOST_KEYS.
+                let mut pending = PENDING_HOST_KEYS.lock().map_err(|e| {
+                    store::StoreError::Backend(format!("lock error: {e}"))
+                })?;
+                pending.clear();
+
+                Ok::<(), store::StoreError>(())
+            })
+        })
+        .await;
+    match result {
+        Ok(Some(())) => {
+            tracing::info!("[sftp] Сброшен fingerprint хоста (для auth-server и admin-server)");
+            Ok(())
+        }
+        // Раньше занятый лок приводил к молчаливому Ok: админка показывала
+        // «сброшено», ничего не сбросив. Теперь честная ошибка.
+        Ok(None) => {
+            tracing::warn!("[sftp] Сброс отпечатка не выполнен: advisory lock занят");
+            Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Сброс не выполнен: идёт SFTP-операция, попробуйте через минуту",
+            ))
+        }
+        Err(e) => Err(internal(e)),
     }
-
-    // 4. Для admin-server: очистить PENDING_HOST_KEYS
-    let mut pending = PENDING_HOST_KEYS.lock().map_err(|e| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("lock error: {e}"),
-        )
-    })?;
-    pending.clear();
-
-    tracing::info!("[sftp] Сброшен fingerprint хоста (для auth-server и admin-server)");
-    Ok(())
 }
 
 /// `DELETE /api/settings/sftp-fingerprint` — ручной сброс пиннинга ключа
@@ -3470,36 +3479,64 @@ async fn do_sync_to_panel(
     .await
     .map_err(|e| {
         let changed = mismatch.lock().ok().and_then(|m| m.clone());
-        let mut err = internal(format!("SSH-подключение к {host_part}:{port}: {e}"));
-        if changed.is_some() {
-            err.status = StatusCode::CONFLICT;
-            err.message = "Ключ SFTP-сервера изменился".into();
-            err.host_key_changed = changed.map(Box::new);
+        if let Some(changed) = changed {
+            return ApiError {
+                status: StatusCode::CONFLICT,
+                message: "Ключ SFTP-сервера изменился".into(),
+                code: Some("sftp_host_key_changed".into()),
+                host_key_changed: Some(Box::new(changed)),
+            };
         }
-        err
+        // Ошибка соединения — не internal()-заглушка: админ должен видеть
+        // причину (Connection refused, timeout, …), иначе ищет проблему
+        // не там — как с кнопкой сброса отпечатка.
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            format!("SSH-подключение к {host_part}:{port} не удалось: {e}"),
+        )
     })?;
     let auth = session
         .authenticate_password(&username, &password)
         .await
-        .map_err(|e| internal(format!("SSH-аутентификация: {e}")))?;
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("SFTP-аутентификация на {host_part}:{port} не удалась: {e}"),
+            )
+        })?;
     if !auth.success() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "SFTP-аутентификация не прошла: проверьте логин/пароль",
+            "SFTP-аутентификация не прошла: неверный логин или пароль",
         ));
     }
 
     let channel = session
         .channel_open_session()
         .await
-        .map_err(|e| internal(format!("открытие канала: {e}")))?;
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                format!("Не удалось открыть канал на {host_part}:{port}: {e}"),
+            )
+        })?;
     channel
         .request_subsystem(true, "sftp")
         .await
-        .map_err(|e| internal(format!("запуск sftp-подсистемы: {e}")))?;
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                format!("SSH-сервер {host_part}:{port} не предоставил sftp-подсистему: {e}"),
+            )
+        })?;
     let sftp = russh_sftp::client::SftpSession::new(channel.into_stream())
         .await
-        .map_err(|e| internal(format!("инициализация SFTP: {e}")))?;
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                format!("Не удалось запустить SFTP-сессию на {host_part}:{port}: {e}"),
+            )
+        })?;
 
     // Манифест прошлой синхронизации: { путь -> sha1 } того, что мы заливали.
     // По нему удаляем файлы, убранные из сборки. Если файла нет/он битый —

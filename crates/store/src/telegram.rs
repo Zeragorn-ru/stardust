@@ -166,11 +166,49 @@ impl Store {
         Ok(())
     }
 
+    /// Пиннит отпечаток SSH-ключа SFTP-хоста (TOFU auth-server) под
+    /// advisory-блокировкой — исключает гонку с ручным сбросом отпечатка в
+    /// admin-server. SQL дублирует set_setting: замыкание под `for<'c>` в
+    /// with_sftp_lock не может захватить `&self`.
+    /// `Ok(false)` — лок занят (идёт синхронизация статистики или сброс):
+    /// пиннинг откладывается до следующего подключения.
+    pub async fn pin_sftp_host_fingerprint(&self, fingerprint: &str) -> Result<bool, StoreError> {
+        let fingerprint = fingerprint.to_string();
+        self.with_sftp_lock(move |conn| {
+            Box::pin(async move {
+                sqlx::query(
+                    "INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, now())
+                     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+                )
+                .bind(SETTING_SFTP_HOST_FINGERPRINT)
+                .bind(fingerprint)
+                .execute(conn)
+                .await?;
+                Ok::<(), StoreError>(())
+            })
+        })
+        .await
+        .map(|pinned| pinned.is_some())
+    }
+
     /// Удаляет настройку (например, чтобы отключить бота, убрав токен).
     pub async fn delete_setting(&self, key: &str) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM settings WHERE key = $1")
             .bind(key)
             .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Удаляет настройку на указанном соединении (см. [`Store::with_sftp_lock`]).
+    pub async fn delete_setting_on(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        key: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM settings WHERE key = $1")
+            .bind(key)
+            .execute(conn)
             .await?;
         Ok(())
     }
