@@ -259,6 +259,29 @@ body::before {
 .stage-skin { position: relative; z-index: 2; width: 78%; height: 92%; display: grid; place-items: center; }
 .stage-skin canvas { width: 100% !important; height: 100% !important; display: block; cursor: grab; touch-action: pan-y; filter: drop-shadow(0 24px 30px rgba(0, 0, 0, .55)); }
 .stage-skin canvas:active { cursor: grabbing; }
+/* Ник витринного игрока: плашка над скином, появляется с реальным скином. */
+.skin-name {
+  position: absolute;
+  top: -4%;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 3;
+  padding: 8px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: .82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: float 7s ease-in-out infinite;
+}
+/* Витрина: запасная голова Steve вводит в заблуждение — у витринного игрока
+   свой скин, до загрузки 3D лучше пустое место. */
+.stage-skin.showcase .skin-fallback { display: none; }
 /* Запасная голова, пока 3D не загрузился или WebGL недоступен */
 .skin-fallback {
   width: 34%;

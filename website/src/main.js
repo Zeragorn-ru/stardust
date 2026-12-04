@@ -187,11 +187,27 @@ function initDust() {
   start();
 }
 
-/** 3D-скин в hero. Тяжёлую библиотеку грузим после первой отрисовки; без WebGL остаётся статичная голова. */
+/** 3D-скин в hero. Тяжёлую библиотеку грузим после первой отрисовки; без WebGL остаётся статичная голова.
+ *  Витрина: если среди игроков есть согласные (site_showcase), показываем скин случайного из них и ник над ним. */
 function initSkin() {
   const host = document.querySelector('[data-skin]');
   if (!host) return;
   const mount = async () => {
+    // Ник витринного игрока: плашка появляется только когда скин его.
+    const nameTag = document.createElement('span');
+    nameTag.className = 'skin-name';
+    nameTag.hidden = true;
+    host.prepend(nameTag);
+    const showcase = await fetchJson(`${adminBase}/public/site-showcase`).catch(() => null);
+    const skinUrl = showcase?.username
+      ? `${adminBase}/public/site-showcase/skin`
+      : '/steve.png';
+    if (showcase?.username) {
+      nameTag.textContent = showcase.username;
+      nameTag.hidden = false;
+      // Запасная голова Steve при витрине неуместна.
+      host.classList.add('showcase');
+    }
     try {
       const { SkinViewer, IdleAnimation } = await import('skinview3d');
       const canvas = document.createElement('canvas');
@@ -200,7 +216,7 @@ function initSkin() {
         canvas,
         width: host.clientWidth || 300,
         height: host.clientHeight || 400,
-        skin: '/steve.png',
+        skin: skinUrl,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         zoom: 0.78,
       });

@@ -22,6 +22,10 @@ export function PlayerSkinTab({ account, onUpdated }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Витрина сайта: согласие игрока на показ его скина и ника на лендинге.
+  // Отдельное от загрузки скина состояние: меняется мгновенным POST'ом.
+  const [showcase, setShowcase] = useState(account.siteShowcase);
+  const [showcaseBusy, setShowcaseBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +94,25 @@ export function PlayerSkinTab({ account, onUpdated }: Props) {
 
   const preview = pending ? { url: pending.url, model } : skin;
 
+  async function toggleShowcase() {
+    const next = !showcase;
+    setShowcaseBusy(true);
+    try {
+      const updated = await api.setAccountSiteShowcase(account.uuid, next);
+      setShowcase(updated.siteShowcase);
+      onUpdated(updated);
+      toast.success(
+        next
+          ? "Скин игрока появится на сайте"
+          : "Скин игрока убран с сайта",
+      );
+    } catch (reason) {
+      toast.error(reason instanceof ApiError ? reason.message : "Не удалось изменить витрину");
+    } finally {
+      setShowcaseBusy(false);
+    }
+  }
+
   async function download() {
     try {
       const filename = `${safeFilename(account.username)}-skin.png`;
@@ -154,6 +177,22 @@ export function PlayerSkinTab({ account, onUpdated }: Props) {
             event.target.value = "";
           }}
         />
+        {/* Витрина сайта — только при наличии скина: показывать нечего, если
+            у игрока PNG нет. Выключать можно всегда. */}
+        <label className="pc-skin-showcase">
+          <input
+            type="checkbox"
+            checked={showcase}
+            onChange={() => void toggleShowcase()}
+            disabled={showcaseBusy || (!showcase && !skin)}
+          />
+          <span className="pc-skin-showcase__label">
+            Показывать скин и ник на сайте
+            <small className="muted">
+              Случайная ротация среди согласных игроков. Без скина включить нельзя.
+            </small>
+          </span>
+        </label>
         <p className="muted pc-skin-note">PNG 64x64 или 64x32, до 256 КБ. Изменение удаляет импортированный плащ и синхронизацию с Mojang.</p>
         {error && <div className="error">{error}</div>}
         {pending && (

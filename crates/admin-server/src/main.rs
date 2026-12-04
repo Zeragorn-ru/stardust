@@ -536,6 +536,10 @@ async fn main() {
         .route("/api/accounts/:uuid/badges", put(set_account_badges))
         .route("/api/accounts/:uuid/gradients", put(set_account_gradients))
         .route("/api/accounts/:uuid/active", put(set_account_active))
+        .route(
+            "/api/accounts/:uuid/site-showcase",
+            post(set_account_site_showcase),
+        )
         .route("/api/badges", get(list_badges).post(create_badge))
         .route(
             "/api/badges/:id",
@@ -567,6 +571,8 @@ async fn main() {
         .route("/public/guides", get(public_guides))
         .route("/public/guides/:slug", get(public_guide))
         .route("/public/leaderboards", get(public_leaderboards))
+        .route("/public/site-showcase", get(public_site_showcase))
+        .route("/public/site-showcase/skin", get(public_site_showcase_skin))
         .route("/public/seasons", get(public_seasons))
         .route(
             "/public/seasons/:id/leaderboards",
@@ -5473,6 +5479,9 @@ struct AccountDto {
     /// Telegram chat_id, если привязан (виден только админу).
     #[serde(rename = "telegramChatId", skip_serializing_if = "Option::is_none")]
     telegram_chat_id: Option<String>,
+    /// Согласие на показ скина и ника на публичном сайте.
+    #[serde(rename = "siteShowcase")]
+    site_showcase: bool,
 }
 
 impl From<store::Account> for AccountDto {
@@ -5502,6 +5511,7 @@ impl From<store::Account> for AccountDto {
             ban_reason,
             telegram_linked,
             telegram_chat_id,
+            site_showcase: a.site_showcase,
         }
     }
 }
@@ -6464,6 +6474,56 @@ async fn public_leaderboards(
     }))
 }
 
+/// Публичная витрина: случайный игрок, давший согласие на показ скина и ника
+/// на сайте. PNG отдаётся отдельным роутом (`/public/site-showcase/skin`),
+/// чтобы браузер кешировал его независимо от выбора игрока.
+async fn public_site_showcase(
+    State(state): State<Shared>,
+) -> Result<Json<SiteShowcaseDto>, ApiError> {
+    let picked = state
+        .store
+        .random_site_showcase()
+        .await
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Нет игроков в витрине"))?;
+    Ok(Json(SiteShowcaseDto {
+        username: picked.1,
+    }))
+}
+
+/// PNG скина текущего витринного игрока. Кешируем коротко: за TTL игрок на
+/// витрине может смениться, но и скин у того же игрока может обновиться.
+async fn public_site_showcase_skin(
+    State(state): State<Shared>,
+) -> Result<Response, ApiError> {
+    let picked = state
+        .store
+        .random_site_showcase()
+        .await
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Нет игроков в витрине"))?;
+    let model = match picked.3 {
+        protocol::SkinModel::Slim => "slim",
+        protocol::SkinModel::Classic => "classic",
+    };
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (
+                header::CACHE_CONTROL,
+                "public, max-age=60",
+            ),
+            (header::HeaderName::from_static("x-skin-model"), model),
+        ],
+        picked.2,
+    )
+        .into_response())
+}
+
+#[derive(Serialize)]
+struct SiteShowcaseDto {
+    username: String,
+}
+
 async fn public_guides(
     State(state): State<Shared>,
 ) -> Result<Json<Vec<protocol::Guide>>, ApiError> {
@@ -6940,6 +7000,34 @@ async fn set_account_active(
         .await
         .map_err(map_store)?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SiteShowcaseInput {
+    enabled: bool,
+}
+
+/// `POST /api/accounts/:uuid/site-showcase` — разрешение показывать скин и
+/// ник игрока на публичном сайте. По умолчанию выключено.
+async fn set_account_site_showcase(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(uuid): Path<String>,
+    Json(input): Json<SiteShowcaseInput>,
+) -> Result<Json<AccountDto>, ApiError> {
+    require_admin(&state, &headers).await?;
+    state
+        .store
+        .set_site_showcase(&uuid, input.enabled)
+        .await
+        .map_err(map_store)?;
+    let account = state
+        .store
+        .find_by_uuid(&uuid)
+        .await
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Аккаунт не найден"))?;
+    Ok(Json(AccountDto::from(account)))
 }
 
 /// Нормализует UUID для сравнения (убирает дефисы, нижний регистр).

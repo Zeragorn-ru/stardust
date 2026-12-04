@@ -50,6 +50,8 @@ export interface Account {
   banReason?: string;
   telegramLinked: boolean;
   telegramChatId?: string;
+  /** Согласие на показ скина и ника на публичном сайте. */
+  siteShowcase: boolean;
 }
 
 export type SkinModel = "classic" | "slim";

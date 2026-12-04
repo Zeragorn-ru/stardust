@@ -135,6 +135,10 @@ pub struct Account {
     pub active_gradient: Option<Gradient>,
     /// Время последней прочитанной новости (ISO).
     pub news_seen_at: Option<String>,
+    /// Согласие на показ скина и ника на публичном сайте. По умолчанию
+    /// выключено, включает администратор — игрок может поставить сомнительный
+    /// скин, поэтому показ только с явного разрешения.
+    pub site_showcase: bool,
 }
 
 /// Активная блокировка аккаунта.
@@ -303,7 +307,7 @@ impl From<sqlx::Error> for StoreError {
 /// Колонки аккаунта, которые мы всегда выбираем.
 const ACCOUNT_COLUMNS: &str = "uuid, username, password_hash, telegram_chat_id, role, \
      skin_png, skin_model, skin_sha256, cape_png, cape_sha256, sync_source, \
-     banned, banned_until, ban_reason, active_badge_id, active_gradient_id, news_seen_at";
+     banned, banned_until, ban_reason, active_badge_id, active_gradient_id, news_seen_at, site_showcase";
 
 /// Фасад хранилища.
 pub struct Store {
@@ -1360,6 +1364,46 @@ impl Store {
         Ok(())
     }
 
+    /// Разрешение показывать скин и ник игрока на публичном сайте.
+    pub async fn set_site_showcase(&self, uuid: &str, allowed: bool) -> Result<(), StoreError> {
+        let uuid = normalize_uuid(uuid);
+        let changed = sqlx::query("UPDATE accounts SET site_showcase = $1 WHERE uuid = $2")
+            .bind(allowed)
+            .bind(&uuid)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        if changed == 0 {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// Случайный участник витрины сайта: дал согласие (site_showcase), имеет
+    /// скин и не забанен — забаненные с витрины убираем, чтобы сайт не
+    /// рекламировал сомнительные ники. `ORDER BY random()` при десятках
+    /// согласных игроков дешевле расширения TABLESAMPLE.
+    pub async fn random_site_showcase(&self) -> Option<(String, String, Vec<u8>, SkinModel)> {
+        let row: Option<(String, String, Vec<u8>, Option<String>)> = sqlx::query_as(
+            "SELECT uuid, username, skin_png, skin_model FROM accounts \
+             WHERE site_showcase = TRUE AND skin_png IS NOT NULL \
+               AND (banned = FALSE OR (banned_until IS NOT NULL AND banned_until <= now())) \
+             ORDER BY random() LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        row.map(|(uuid, username, png, model)| {
+            (
+                uuid,
+                username,
+                png,
+                str_to_model(model.as_deref().unwrap_or("classic")),
+            )
+        })
+    }
+
     /// Находит текстуру (скин или плащ) по SHA-256 для отдачи `/textures/<hash>`.
     pub async fn find_texture_by_hash(&self, hash: &str) -> Option<Vec<u8>> {
         let hash = hash.to_lowercase();
@@ -2177,6 +2221,7 @@ fn row_to_account(row: &PgRow) -> Account {
         active_badge: None,
         active_gradient: None,
         news_seen_at: row.get("news_seen_at"),
+        site_showcase: row.get("site_showcase"),
     }
 }
 

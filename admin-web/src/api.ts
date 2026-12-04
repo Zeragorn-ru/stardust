@@ -802,6 +802,10 @@ export const api = {
     return request("PUT", `/api/accounts/${uuid}/active`, { badgeId, gradientId });
   },
 
+  setAccountSiteShowcase(uuid: string, enabled: boolean): Promise<Account> {
+    return request("POST", `/api/accounts/${uuid}/site-showcase`, { enabled });
+  },
+
   // ───── Деплой мода ─────
 
   deployMod(): Promise<{ inProgress: boolean }> {
