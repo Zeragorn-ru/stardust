@@ -384,13 +384,23 @@ async function hydrateStatus() {
   const players = document.querySelector('[data-server-players]');
   const version = document.querySelector('[data-build-version]');
   const summary = document.querySelector('[data-build-summary]');
-  // health отвечает text/plain «ok» — JSON-парсинг здесь всегда падал бы,
-  // поэтому просто проверяем HTTP-статус.
-  const [health, manifest] = await Promise.allSettled([fetchOk(`${adminBase}/health`), fetchJson(`${adminBase}/manifest`)]);
-  const online = health.status === 'fulfilled' && health.value;
+  // Живость игрового сервера оценивает бэкенд по свежести телеметрии
+  // (игровой сервер шлёт heartbeat с онлайном и TPS); /manifest — про сборку.
+  const [status, manifest] = await Promise.allSettled([fetchJson(`${adminBase}/public/server-status`), fetchJson(`${adminBase}/manifest`)]);
+  const state = status.status === 'fulfilled' ? status.value : null;
+  const online = state?.online === true;
   if (dot) dot.classList.toggle('offline', !online);
-  if (label) label.textContent = online ? 'Сервер доступен' : 'Статус временно недоступен';
-  if (server) server.textContent = online ? 'Онлайн' : 'Нет ответа';
+  if (label) label.textContent = online
+    ? 'Сервер доступен'
+    : state ? 'Сервер недоступен' : 'Статус временно недоступен';
+  if (server) server.textContent = online ? 'Онлайн' : state ? 'Оффлайн' : 'Нет ответа';
+  if (players && online) {
+    players.textContent = state.onlineCount > 0
+      ? `${state.onlineCount} · ${state.players.slice(0, 3).join(', ')}${state.onlineCount > 3 ? '…' : ''}`
+      : '0';
+  } else if (players) {
+    players.textContent = '—';
+  }
   if (manifest.status === 'fulfilled' && manifest.value) {
     const data = manifest.value;
     const build = data.version || data.name || 'актуальна';
@@ -402,7 +412,6 @@ async function hydrateStatus() {
     if (version) version.textContent = 'Проверит лаунчер';
     renderBuildPanelFallback();
   }
-  if (players) players.textContent = 'см. в лаунчере';
 }
 
 /** Состав сборки: плитки из живого манифеста (/admin/manifest) и чипы возле скина. */
@@ -551,6 +560,3 @@ function renderMarkdown(markdown) {
 function formatDate(value) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); }
 function escapeHtml(value) { return String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char])); }
 async function fetchJson(url) { const response = await fetch(url, { headers: { Accept: 'application/json' } }); if (!response.ok) throw new Error(`Request failed: ${response.status}`); return response.json(); }
-
-/** Проверка доступности без разбора тела: resolve = сервер жив. */
-async function fetchOk(url) { const response = await fetch(url); return response.ok; }

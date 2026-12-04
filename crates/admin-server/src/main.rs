@@ -572,6 +572,7 @@ async fn main() {
         .route("/public/guides/:slug", get(public_guide))
         .route("/public/leaderboards", get(public_leaderboards))
         .route("/public/site-showcase", get(public_site_showcase))
+        .route("/public/server-status", get(public_server_status))
         .route("/public/seasons", get(public_seasons))
         .route(
             "/public/seasons/:id/leaderboards",
@@ -6529,6 +6530,60 @@ async fn public_guide(
         .await
         .map_err(map_store)?;
     Ok(Json(guide_to_dto(guide)))
+}
+
+/// Публичный статус игрового сервера для лендинга: живость оцениваем по
+/// свежести телеметрии (тот же порог `server_down_after_secs`, что в алертах),
+/// онлайн и TPS — из последней выборки. `no-store`: статус всегда актуальный.
+async fn public_server_status(
+    State(state): State<Shared>,
+) -> Result<Response, ApiError> {
+    let latest = state
+        .store
+        .latest_telemetry_with_age()
+        .await
+        .map_err(map_store)?;
+    let down_after: i64 = state
+        .store
+        .get_setting(store::server_telemetry::SETTING_SERVER_DOWN_AFTER_SECS)
+        .await
+        .map_err(map_store)?
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(300);
+    let Some((latest, players, age_secs)) = latest else {
+        // Телеметрии ещё не было вообще — сервер «не настроен» присылать.
+        let dto = ServerStatusDto {
+            online: false,
+            online_count: 0,
+            players: Vec::new(),
+            tps: 0.0,
+            mspt: 0.0,
+            last_update_secs: None,
+        };
+        return Ok(([(header::CACHE_CONTROL, "no-store")], Json(dto)).into_response());
+    };
+    let dto = ServerStatusDto {
+        online: age_secs <= down_after,
+        online_count: latest.online_count,
+        players,
+        tps: latest.tps,
+        mspt: latest.mspt,
+        last_update_secs: Some(age_secs),
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(dto)).into_response())
+}
+
+#[derive(Serialize)]
+struct ServerStatusDto {
+    online: bool,
+    #[serde(rename = "onlineCount")]
+    online_count: i32,
+    players: Vec<String>,
+    tps: f64,
+    mspt: f64,
+    /// Секунд с последней телеметрии; `null` — телеметрии не было.
+    #[serde(rename = "lastUpdateSecs")]
+    last_update_secs: Option<i64>,
 }
 
 async fn list_guides(

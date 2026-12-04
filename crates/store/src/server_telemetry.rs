@@ -751,6 +751,36 @@ impl Store {
         }))
     }
 
+    /// Состояние игрового сервера для публичного статуса на сайте: последняя
+    /// выборка телеметрии + сколько секунд прошло с момента записи.
+    /// Свежесть (по порогу из настроек) оценивает admin-server — он же
+    /// рассылает алерты по тому же правилу.
+    pub async fn latest_telemetry_with_age(
+        &self,
+    ) -> Result<Option<(TelemetryLatest, Vec<String>, i64)>, StoreError> {
+        let row: Option<(OffsetDateTime, i32, f64, f64, serde_json::Value)> = sqlx::query_as(
+            "SELECT recorded_at, online_count, tps, mspt, players
+             FROM server_telemetry_samples ORDER BY recorded_at DESC LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((recorded_at, online_count, tps, mspt, players_json)) = row else {
+            return Ok(None);
+        };
+        let players: Vec<String> = serde_json::from_value(players_json).unwrap_or_default();
+        let age_secs = (OffsetDateTime::now_utc() - recorded_at).whole_seconds();
+        Ok(Some((
+            TelemetryLatest {
+                recorded_at,
+                online_count,
+                tps,
+                mspt,
+            },
+            players,
+            age_secs,
+        )))
+    }
+
     pub async fn player_events_since(
         &self,
         since: OffsetDateTime,
