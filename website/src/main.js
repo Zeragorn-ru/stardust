@@ -506,17 +506,13 @@ async function loadLeaderboards() {
         const name = String(entry.username ?? '');
         const share = Math.max(0.04, (Number(entry.value) || 0) / max);
         const top = index < 3 ? ` leaderboard-row--top leaderboard-row--top-${index + 1}` : '';
-        return `<div class="leaderboard-row${top}" style="--w:${share.toFixed(3)}"><span class="leaderboard-rank">${escapeHtml(entry.rank ?? index + 1)}</span><span class="leaderboard-avatar" style="--h:${nameHue(name)}" aria-hidden="true">${escapeHtml(name.charAt(0).toUpperCase() || '?')}</span><strong>${escapeHtml(name)}</strong><span class="leaderboard-value">${formatLeaderboardValue(category, entry.value)}</span></div>`;
+        const avatar = name
+          ? `<img class="leaderboard-avatar" src="${adminBase}/public/avatars/${encodeURIComponent(name)}" alt="" loading="lazy" width="38" height="38">`
+          : '<span class="leaderboard-avatar" aria-hidden="true">?</span>';
+        return `<div class="leaderboard-row${top}" style="--w:${share.toFixed(3)}"><span class="leaderboard-rank">${escapeHtml(entry.rank ?? index + 1)}</span>${avatar}<strong>${escapeHtml(name)}</strong><span class="leaderboard-value">${formatLeaderboardValue(category, entry.value)}</span></div>`;
       }).join(''));
     });
   } catch { targets.forEach((target) => { settle(target, '<p class="muted">Лидерборд пока недоступен.</p>'); }); }
-}
-
-/** Стабильный оттенок аватарки по нику: один игрок — один цвет. */
-function nameHue(name) {
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
-  return 215 + (hash % 90);
 }
 
 function formatLeaderboardValue(category, value) {

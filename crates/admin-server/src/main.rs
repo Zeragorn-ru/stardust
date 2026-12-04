@@ -125,6 +125,9 @@ struct AppState {
     promote_status: Mutex<PromoteStatus>,
     /// Последний статус перестановки latest-тега для polling из админки.
     set_latest_status: Mutex<SetLatestStatus>,
+    /// Кэш аватарок-лиц (ник lowercase -> PNG 32×32) для публичных топов
+    /// сайта. Скины меняются редко; чистится по достижении лимита.
+    avatar_cache: Mutex<std::collections::HashMap<String, Vec<u8>>>,
 }
 
 /// Закэшированный authlib-injector.jar с временем загрузки.
@@ -274,6 +277,7 @@ async fn main() {
         release_task_running: Mutex::new(false),
         promote_status: Mutex::new(PromoteStatus::default()),
         set_latest_status: Mutex::new(SetLatestStatus::default()),
+        avatar_cache: Mutex::new(std::collections::HashMap::new()),
     });
 
     // Фоновая задача: синхронизация статистики с SFTP каждые 15 минут.
@@ -573,6 +577,7 @@ async fn main() {
         .route("/public/leaderboards", get(public_leaderboards))
         .route("/public/site-showcase", get(public_site_showcase))
         .route("/public/server-status", get(public_server_status))
+        .route("/public/avatars/:username", get(public_avatar))
         .route("/public/seasons", get(public_seasons))
         .route(
             "/public/seasons/:id/leaderboards",
@@ -6586,6 +6591,88 @@ struct ServerStatusDto {
     last_update_secs: Option<i64>,
 }
 
+/// `GET /public/avatars/:username` — лицо игрока 32×32 из его скина
+/// (область лица + слой шляпы, nearest-масштаб ×4). Кеш в памяти: скины
+/// меняются редко, а декод PNG на каждый запрос топов лишний.
+async fn public_avatar(
+    State(state): State<Shared>,
+    Path(username): Path<String>,
+) -> Result<Response, ApiError> {
+    if !is_valid_username(&username) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный ник"));
+    }
+    let key = username.to_lowercase();
+    if let Some(png) = state.avatar_cache.lock().await.get(&key).cloned() {
+        return avatar_response(&png);
+    }
+    let skins = state.store.skin_pngs_for_names(&[username]).await;
+    let Some((_, skin_png)) = skins.into_iter().next() else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "Скин не найден"));
+    };
+    let png = render_face(&skin_png).ok_or_else(|| {
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Не удалось отрендерить лицо")
+    })?;
+    let mut cache = state.avatar_cache.lock().await;
+    // Простая защита от роста: при переполнении выкидываем всё — записи
+    // дешёвые, а живых ников на сайте в разы меньше лимита.
+    if cache.len() >= 512 {
+        cache.clear();
+    }
+    cache.insert(key, png.clone());
+    drop(cache);
+    avatar_response(&png)
+}
+
+fn avatar_response(png: &[u8]) -> Result<Response, ApiError> {
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            // Скин меняется редко, но при смене хочется увидеть обновление
+            // в разумный срок — поэтому час, а не «навсегда».
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        png.to_vec(),
+    )
+        .into_response())
+}
+
+/// Лицо Minecraft-скина: область лица 8×8 (включая слой шляпы поверх),
+/// nearest-масштаб до 32×32. Подходит и старый формат 64×32 — координаты
+/// лица в нём те же.
+fn render_face(skin_png: &[u8]) -> Option<Vec<u8>> {
+    use image::{imageops::FilterType, ImageEncoder};
+    let skin = image::load_from_memory(skin_png).ok()?.to_rgba8();
+    let (width, height) = (skin.width(), skin.height());
+    if width < 16 || height < 16 {
+        return None;
+    }
+    // Лицо (8,8)-(16,16) и шляпа (40,8)-(48,16) в UV-сетке скина.
+    let face = image::imageops::crop_imm(&skin, 8, 8, 8, 8).to_image();
+    let hat = (width >= 64 && height >= 32)
+        .then(|| image::imageops::crop_imm(&skin, 40, 8, 8, 8).to_image());
+    // Шляпа поверх лица с учётом альфы (source-over).
+    let mut composed = face;
+    if let Some(hat) = &hat {
+        image::imageops::overlay(&mut composed, hat, 0, 0);
+    }
+    // Пиксельный масштаб ×4 без сглаживания.
+    let scaled = image::imageops::resize(&composed, 32, 32, FilterType::Nearest);
+    let mut out = std::io::Cursor::new(Vec::with_capacity(2 * 1024));
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(scaled.as_raw(), 32, 32, image::ExtendedColorType::Rgba8)
+        .ok()?;
+    Some(out.into_inner())
+}
+
+fn is_valid_username(username: &str) -> bool {
+    !username.is_empty()
+        && username.len() <= 16
+        && username
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
 async fn list_guides(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -7707,6 +7794,7 @@ fn map_store(e: store::StoreError) -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use crate::{is_valid_username, render_face};
     // In-memory SFTP v3 peer: Wings заменяет цель, OpenSSH отвечает FAILURE.
     struct RenamePeer {
         files: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,
@@ -7987,5 +8075,58 @@ mod tests {
         assert!(!tag_is_release("v1.2.3-fixx"));
         assert!(!tag_is_release("v1.2.3-fix1x"));
         assert!(!tag_is_release("v1.2.3-fix-1"));
+    }
+
+    /// Ванильный формат скина 64×64: синий прямоугольник в области лица,
+    /// прозрачная шляпа. Лицо должно прокраситься синим.
+    fn test_skin_64x64() -> Vec<u8> {
+        use image::ImageEncoder;
+        let mut img = image::RgbaImage::new(64, 64);
+        for y in 8..16 {
+            for x in 8..16 {
+                img.put_pixel(x, y, image::Rgba([40, 80, 200, 255]));
+            }
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(
+                img.as_raw(),
+                64,
+                64,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        out.into_inner()
+    }
+
+    #[test]
+    fn render_face_extracts_8x8_face_scaled_to_32() {
+        let avatar = render_face(&test_skin_64x64()).expect("рендер лица");
+        let decoded = image::load_from_memory(&avatar).expect("PNG аватарки");
+        assert_eq!((decoded.width(), decoded.height()), (32, 32));
+        // Проверяем масштаб ×4: пиксель (0,0) лица = блок 4×4 аватарки.
+        let rgba = decoded.to_rgba8();
+        for y in 0..4 {
+            for x in 0..4 {
+                assert_eq!(rgba.get_pixel(x, y), &image::Rgba([40, 80, 200, 255]));
+            }
+        }
+    }
+
+    #[test]
+    fn render_face_rejects_garbage_and_tiny() {
+        assert!(render_face(b"not a png").is_none());
+        assert!(render_face(&[]).is_none());
+    }
+
+    #[test]
+    fn is_valid_username_accepts_mc_names() {
+        assert!(is_valid_username("lakirok"));
+        assert!(is_valid_username("Lostiii112"));
+        assert!(is_valid_username("Kirill_bayana"));
+        assert!(!is_valid_username(""));
+        assert!(!is_valid_username("../etc"));
+        // 17 символов — длиннее лимита Mojang.
+        assert!(!is_valid_username("abcdefghijklmnopq"));
     }
 }

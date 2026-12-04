@@ -1322,6 +1322,23 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// PNG-скины для списка ников (пакетно, один SELECT) — источник для
+    /// рендера аватарок-лиц на сайте. Ник в нижнем регистре -> PNG.
+    pub async fn skin_pngs_for_names(&self, names: &[String]) -> Vec<(String, Vec<u8>)> {
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let keys: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        sqlx::query_as(
+            "SELECT username_lower, skin_png FROM accounts \
+             WHERE username_lower = ANY($1) AND skin_png IS NOT NULL",
+        )
+        .bind(&keys)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default()
+    }
+
     /// Список всех аккаунтов (для веб-админки).
     pub async fn all_accounts(&self) -> Result<Vec<Account>, StoreError> {
         let sql = format!("SELECT {ACCOUNT_COLUMNS} FROM accounts ORDER BY username_lower");

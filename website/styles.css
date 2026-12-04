@@ -332,6 +332,9 @@ body::before {
 .dock-cell + .dock-cell { border-left: 1px solid var(--line); }
 .dock-cell span { color: var(--dim); font-family: var(--mono); font-size: .72rem; }
 .dock-cell strong { font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* Онлайн-строка: ники с цифрами в дисплейном шрифте разъезжаются — моно
+   компактнее и выравнивает цифры; перенос строк не ломает сетку дока. */
+.dock-cell strong[data-server-players] { font-family: var(--mono); font-size: .92rem; overflow-wrap: break-word; }
 .dock-cell--wide { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'label label' 'value copy'; align-items: center; column-gap: 12px; }
 .dock-cell--wide span { grid-area: label; }
 .dock-cell--wide strong { grid-area: value; font-family: var(--mono); font-size: .98rem; color: var(--gold); }
@@ -438,7 +441,8 @@ body::before {
 .leaderboard-row::before { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(172, 163, 227, .13), rgba(172, 163, 227, 0)); transform-origin: left; transform: scaleX(var(--w, 0)); }
 .leaderboard-row > * { position: relative; z-index: 1; }
 .leaderboard-rank { color: var(--dim); font-family: var(--mono); font-size: .88rem; font-variant-numeric: tabular-nums; }
-.leaderboard-avatar { display: grid; place-items: center; width: 38px; height: 38px; color: var(--ink); border-radius: 10px; background: hsl(var(--h, 250) 28% 24%); font-family: var(--display); font-size: .88rem; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.leaderboard-avatar { width: 38px; height: 38px; border-radius: 10px; background: hsl(var(--h, 250) 28% 24%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); image-rendering: pixelated; }
+span.leaderboard-avatar { display: grid; place-items: center; color: var(--ink); font-family: var(--display); font-size: .88rem; font-weight: 600; }
 .leaderboard-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .leaderboard-value { color: var(--muted); font-family: var(--mono); font-size: .88rem; font-variant-numeric: tabular-nums; text-align: right; }
 .leaderboard-row--top .leaderboard-value { color: var(--ink); }
