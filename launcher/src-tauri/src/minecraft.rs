@@ -393,6 +393,7 @@ pub async fn launch(
     );
     command.args(&args).current_dir(&game_dir);
     hide_console(&mut command);
+    sanitize_java_env(&mut command);
 
     let child = command
         .spawn()
@@ -797,18 +798,29 @@ const JVM_NON_PROXY_HOSTS: &str = "localhost|127.*|[::1]";
 
 /// Настройки для исходящих HTTP-запросов инжектора через URL.openConnection().
 /// Не маршрутизируют весь игровой трафик; Java SOCKS не гарантирует DNS-поведение
-/// socks5h клиента Rust. Для встроенных прокси исключаем loopback; системный
-/// ProxySelector также зависит от исключений, настроенных в ОС.
+/// socks5h клиента Rust. Для встроенных прокси исключаем loopback.
 /// Формат Java: разделитель `|`, `*` — любой префикс хоста.
+///
+/// Игра ходит только в инфраструктуру Stardust (auth через authlib-injector,
+/// ассеты из манифеста), поэтому системный прокси ей не нужен и чаще вредит:
+/// корпоративные прокси и VPN-клиенты рвут соединение. Авто-детект системного
+/// прокси (`useSystemProxies`) отключён во ВСЕХ режимах — даже в `System`,
+/// который влияет только на HTTP-клиент самого лаунчера.
+///
+/// Пустые `proxyHost` добавлены явно: перекрывают прокси, прописанные в
+/// `net.properties` JDK (а также в `JAVA_TOOL_OPTIONS`/`JDK_JAVA_OPTIONS` —
+/// командная строка их переигрывает). Пустая строка в Java означает
+/// «прямое соединение». Реальные значения Builtin-режимов идут после
+/// пустых — последний `-D` в командной строке побеждает.
 fn jvm_proxy_args(proxy_type: &crate::commands::ProxyType) -> Vec<String> {
     use crate::commands::ProxyType;
     let mut args = vec![
-        format!(
-            "-Djava.net.useSystemProxies={}",
-            matches!(proxy_type, ProxyType::System)
-        ),
+        "-Djava.net.useSystemProxies=false".to_string(),
         format!("-Dhttp.nonProxyHosts={JVM_NON_PROXY_HOSTS}"),
         format!("-DsocksNonProxyHosts={JVM_NON_PROXY_HOSTS}"),
+        "-Dhttp.proxyHost=".to_string(),
+        "-Dhttps.proxyHost=".to_string(),
+        "-DsocksProxyHost=".to_string(),
     ];
     match proxy_type {
         ProxyType::Builtin => {
@@ -829,6 +841,23 @@ fn jvm_proxy_args(proxy_type: &crate::commands::ProxyType) -> Vec<String> {
         ProxyType::System | ProxyType::None => {}
     }
     args
+}
+
+/// Переменные окружения, через которые в игровой Java-процесс мог бы
+/// протечь чужой прокси или прочие JVM-флаги в обход лаунчера. Убираем их
+/// перед запуском игры: конфигурацией JVM игры управляет только лаунчер
+/// (installer'ы намеренно оставлены с окружением по умолчанию).
+///
+/// `_JAVA_OPTIONS` обрабатывается JVM ПОСЛЕ аргументов командной строки и
+/// перекрыла бы наши `-D` (в том числе включила бы системный прокси).
+/// `JAVA_TOOL_OPTIONS` и `JDK_JAVA_OPTIONS` подставляются ДО командной
+/// строки, но их тоже убираем — ради полной детерминированности.
+const JAVA_OPTIONS_ENV_VARS: [&str; 3] = ["_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"];
+
+fn sanitize_java_env(command: &mut Command) {
+    for var in JAVA_OPTIONS_ENV_VARS {
+        command.env_remove(var);
+    }
 }
 
 fn jvm_tuning_args(provider: JavaProvider, java_major: u32) -> Vec<String> {
@@ -1951,6 +1980,9 @@ async fn ensure_neoforge(
                 .current_dir(&root_clone)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
+            // Инсталлятор оставляем с окружением по умолчанию: его
+            // maven-загрузки могут опираться на прокси из env/net.properties,
+            // чистим только окружение игрового процесса.
             hide_console(&mut command);
             let output = command
                 .output()
@@ -3185,12 +3217,11 @@ mod tests {
     #[test]
     fn jvm_proxy_args_cover_all_modes_and_preserve_injector_loopback() {
         use crate::commands::ProxyType;
-        for (mode, system, non_proxy, hosts) in [
-            (ProxyType::System, true, JVM_NON_PROXY_HOSTS, vec![]),
-            (ProxyType::None, false, JVM_NON_PROXY_HOSTS, vec![]),
+        for (mode, non_proxy, hosts) in [
+            (ProxyType::System, JVM_NON_PROXY_HOSTS, vec![]),
+            (ProxyType::None, JVM_NON_PROXY_HOSTS, vec![]),
             (
                 ProxyType::Builtin,
-                false,
                 JVM_NON_PROXY_HOSTS,
                 vec![
                     "-Dhttp.proxyHost=assets.zeragorn.xyz",
@@ -3201,7 +3232,6 @@ mod tests {
             ),
             (
                 ProxyType::BuiltinSocks,
-                false,
                 JVM_NON_PROXY_HOSTS,
                 vec![
                     "-DsocksProxyHost=assets.zeragorn.xyz",
@@ -3211,12 +3241,35 @@ mod tests {
             ),
         ] {
             let mut expected = vec![
-                format!("-Djava.net.useSystemProxies={system}"),
+                // Системный прокси отключён во всех режимах: он нужен только
+                // HTTP-клиенту лаунчера, игровой процесс ходит напрямую.
+                "-Djava.net.useSystemProxies=false".to_string(),
                 format!("-Dhttp.nonProxyHosts={non_proxy}"),
                 format!("-DsocksNonProxyHosts={non_proxy}"),
+                // Пустые значения гасят прокси из net.properties JDK и
+                // JAVA_TOOL_OPTIONS/JDK_JAVA_OPTIONS; реальные значения
+                // Builtin-режимов идут позже и побеждают.
+                "-Dhttp.proxyHost=".to_string(),
+                "-Dhttps.proxyHost=".to_string(),
+                "-DsocksProxyHost=".to_string(),
             ];
             expected.extend(hosts.into_iter().map(str::to_string));
             assert_eq!(jvm_proxy_args(&mode), expected, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn sanitize_java_env_removes_options_variables() {
+        let mut command = Command::new("java");
+        command.env("JAVA_TOOL_OPTIONS", "-Dhttp.proxyHost=evil");
+        command.env("_JAVA_OPTIONS", "-Djava.net.useSystemProxies=true");
+        command.env("JDK_JAVA_OPTIONS", "-Xmx1g");
+        sanitize_java_env(&mut command);
+        for var in JAVA_OPTIONS_ENV_VARS {
+            assert!(
+                command.get_envs().any(|(key, value)| key == var && value.is_none()),
+                "{var} не удалён из окружения"
+            );
         }
     }
 
