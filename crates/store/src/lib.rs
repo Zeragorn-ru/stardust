@@ -48,6 +48,20 @@ pub use telegram::{
     SETTING_SFTP_USERNAME, SETTING_TELEGRAM_TOKEN, SETTING_TELEGRAM_USERNAME,
 };
 
+/// Игрок, выбранный для витрины сайта (см. `random_site_showcase`).
+#[derive(Debug, Clone)]
+pub struct SiteShowcasePick {
+    pub uuid: String,
+    pub username: String,
+    pub skin_png: Vec<u8>,
+    pub model: SkinModel,
+    /// Плащ, если загружен — 3D-модель на сайте надевает его же.
+    pub cape_png: Option<Vec<u8>>,
+}
+
+/// Сырой ряд запроса витрины: (uuid, username, skin_png, skin_model, cape_png).
+type ShowcaseRow = (String, String, Vec<u8>, Option<String>, Option<Vec<u8>>);
+
 /// Скин игрока, хранимый сервером.
 #[derive(Debug, Clone)]
 pub struct StoredSkin {
@@ -1399,25 +1413,28 @@ impl Store {
     /// Случайный участник витрины сайта: дал согласие (site_showcase), имеет
     /// скин и не забанен — забаненные с витрины убираем, чтобы сайт не
     /// рекламировал сомнительные ники. `ORDER BY random()` при десятках
-    /// согласных игроков дешевле расширения TABLESAMPLE.
-    pub async fn random_site_showcase(&self) -> Option<(String, String, Vec<u8>, SkinModel)> {
-        let row: Option<(String, String, Vec<u8>, Option<String>)> = sqlx::query_as(
-            "SELECT uuid, username, skin_png, skin_model FROM accounts \
-             WHERE site_showcase = TRUE AND skin_png IS NOT NULL \
-               AND (banned = FALSE OR (banned_until IS NOT NULL AND banned_until <= now())) \
-             ORDER BY random() LIMIT 1",
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .ok()
-        .flatten();
-        row.map(|(uuid, username, png, model)| {
-            (
-                uuid,
-                username,
-                png,
-                str_to_model(model.as_deref().unwrap_or("classic")),
+    /// согласных игроков дешевле расширения TABLESAMPLE. Плащ возвращается
+    /// вместе со скином — 3D-модель на сайте показывает его же.
+    pub async fn random_site_showcase(
+        &self,
+    ) -> Option<SiteShowcasePick> {
+        let row: Option<ShowcaseRow> =
+            sqlx::query_as(
+                "SELECT uuid, username, skin_png, skin_model, cape_png FROM accounts \
+                 WHERE site_showcase = TRUE AND skin_png IS NOT NULL \
+                   AND (banned = FALSE OR (banned_until IS NOT NULL AND banned_until <= now())) \
+                 ORDER BY random() LIMIT 1",
             )
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten();
+        row.map(|(uuid, username, png, model, cape)| SiteShowcasePick {
+            uuid,
+            username,
+            skin_png: png,
+            model: str_to_model(model.as_deref().unwrap_or("classic")),
+            cape_png: cape,
         })
     }
 

@@ -37,7 +37,6 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeMenu(); });
   document.querySelectorAll('nav a, .site-header a[href^="#"], footer a[href^="#"], .hero a[href^="#"]').forEach((link) => link.addEventListener('click', closeMenu));
   document.querySelectorAll('[data-map-link]').forEach((link) => { if (mapUrl) link.href = mapUrl; });
-  initCopyButtons();
   initHeaderState();
   initReveal();
   initCardGlow();
@@ -198,12 +197,13 @@ function initSkin() {
     nameTag.hidden = true;
     host.prepend(nameTag);
     // Один запрос: бэкенд сам выбирает случайного согласного игрока и отдаёт
-    // ник, скин (data-URL — CSP разрешает img-src data:) и модель одним
+    // ник, скин (data-URL — CSP разрешает img-src data:), модель и плащ одним
     // JSON'ом, так что ник гарантированно тот же, что и скин. no-store —
     // на каждый заход страницы новый случайный игрок.
     const showcase = await fetchJson(`${adminBase}/public/site-showcase`).catch(() => null);
     const skinUrl = showcase?.skin || '/steve.png';
     const model = showcase?.model === 'slim' ? 'slim' : showcase?.model === 'classic' ? 'default' : undefined;
+    const capeUrl = showcase?.cape || undefined;
     if (showcase?.username) {
       nameTag.textContent = showcase.username;
       nameTag.hidden = false;
@@ -220,6 +220,7 @@ function initSkin() {
         height: host.clientHeight || 400,
         skin: skinUrl,
         model,
+        cape: capeUrl,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         zoom: 0.78,
       });
@@ -240,45 +241,6 @@ function initSkin() {
   };
   const defer = window.requestIdleCallback || ((callback) => window.setTimeout(callback, 250));
   defer(mount);
-}
-
-/** Кнопка копирования адреса сервера: label и иконка переключаются на время подтверждения. */
-function initCopyButtons() {
-  document.querySelectorAll('[data-copy-value]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const value = button.dataset.copyValue || '';
-      const label = button.querySelector('[data-copy-label]');
-      const use = button.querySelector('use');
-      const ok = await copyText(value);
-      if (!ok || !label) return;
-      const original = label.textContent;
-      label.textContent = 'Скопировано';
-      button.classList.add('copy-button--done');
-      if (use) use.setAttribute('href', '#i-check');
-      window.setTimeout(() => {
-        label.textContent = original;
-        button.classList.remove('copy-button--done');
-        if (use) use.setAttribute('href', '#i-copy');
-      }, 1800);
-    });
-  });
-}
-
-async function copyText(value) {
-  try {
-    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return true; }
-  } catch { /* переходим к запасному пути */ }
-  try {
-    const area = document.createElement('textarea');
-    area.value = value;
-    area.setAttribute('readonly', '');
-    area.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
-  } catch { return false; }
 }
 
 const RELEASE_CACHE_KEY = 'stardust:stable-release';
@@ -380,9 +342,7 @@ function detectPlatform() {
 async function hydrateStatus() {
   const dot = document.querySelector('[data-health-dot]');
   const label = document.querySelector('[data-health-label]');
-  const server = document.querySelector('[data-server-status]');
   const players = document.querySelector('[data-server-players]');
-  const version = document.querySelector('[data-build-version]');
   const summary = document.querySelector('[data-build-summary]');
   // Живость игрового сервера оценивает бэкенд по свежести телеметрии
   // (игровой сервер шлёт heartbeat с онлайном и TPS); /manifest — про сборку.
@@ -393,24 +353,18 @@ async function hydrateStatus() {
   if (label) label.textContent = online
     ? 'Сервер доступен'
     : state ? 'Сервер недоступен' : 'Статус временно недоступен';
-  if (server) server.textContent = online ? 'Онлайн' : state ? 'Оффлайн' : 'Нет ответа';
   if (players && online) {
-    players.textContent = state.onlineCount > 0
-      ? `${state.onlineCount} · ${state.players.slice(0, 3).join(', ')}${state.onlineCount > 3 ? '…' : ''}`
-      : '0';
+    players.textContent = String(state.onlineCount);
   } else if (players) {
     players.textContent = '—';
   }
   updatePlayersModal(state);
   if (manifest.status === 'fulfilled' && manifest.value) {
     const data = manifest.value;
-    const build = data.version || data.name || 'актуальна';
-    if (version) version.textContent = build;
     const minecraft = data.loader?.minecraft;
-    if (summary) summary.textContent = minecraft ? `Minecraft ${minecraft} · сборка ${build}` : `${data.name || 'StarDust'} · ${build}`;
+    if (summary) summary.textContent = minecraft ? `Minecraft ${minecraft} · сборка ${data.version || data.name || 'актуальна'}` : `${data.name || 'StarDust'} · ${data.version || 'актуальна'}`;
     renderBuildPanel(data);
   } else {
-    if (version) version.textContent = 'Проверит лаунчер';
     renderBuildPanelFallback();
   }
 }
@@ -443,7 +397,6 @@ function openPlayersModal(players, onlineCount) {
       <div class="players-modal__body">
         ${players.map((name) => `<div class="players-modal__row">${avatar(name)}<strong>${escapeHtml(name)}</strong></div>`).join('')}
       </div>
-      <footer class="players-modal__foot">Адрес сервера: play.stardust-mc.xyz</footer>
     </div>`;
   const close = () => {
     // Анимация выхода: классы --closing, потом удаление из DOM.

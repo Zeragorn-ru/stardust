@@ -88,24 +88,13 @@
         </div>
       </div>
 
-      <!-- Док состояния: живость и онлайн — из /admin/public/server-status (телеметрия), сборка — из /admin/manifest. -->
+      <!-- Пилюля онлайна: живость и список — из /admin/public/server-status (телеметрия). -->
       <div class="container">
-        <div class="dock" aria-label="Состояние сервера">
-          <div class="dock-cell"><span>Сервер</span><strong data-server-status>Проверяем</strong></div>
-          <div class="dock-cell dock-cell--players">
-            <span>Онлайн</span>
-            <strong data-server-players>—</strong>
-            <button class="players-button" type="button" data-players-modal hidden>Все игроки</button>
-          </div>
-          <div class="dock-cell"><span>Сборка</span><strong data-build-version>—</strong></div>
-          <div class="dock-cell dock-cell--wide">
-            <span>Адрес</span>
-            <strong>play.stardust-mc.xyz</strong>
-            <button class="copy-button" type="button" data-copy-value="play.stardust-mc.xyz">
-              <svg class="icon copy-button__icon" aria-hidden="true"><use href="#i-copy" /></svg>
-              <span data-copy-label>Скопировать</span>
-            </button>
-          </div>
+        <div class="online-pill" aria-label="Игроки онлайн">
+          <span class="status-dot" data-health-dot></span>
+          <strong data-server-players>—</strong>
+          <span class="online-pill__label">сейчас в игре</span>
+          <button class="players-button" type="button" data-players-modal hidden>Все игроки</button>
         </div>
       </div>
     </section>

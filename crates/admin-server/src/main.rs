@@ -6491,7 +6491,7 @@ async fn public_site_showcase(
         .random_site_showcase()
         .await
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Нет игроков в витрине"))?;
-    let model = match picked.3 {
+    let model = match picked.model {
         protocol::SkinModel::Slim => "slim",
         protocol::SkinModel::Classic => "classic",
     };
@@ -6500,12 +6500,20 @@ async fn public_site_showcase(
         StatusCode::OK,
         [(header::CACHE_CONTROL, "no-store")],
         Json(SiteShowcaseDto {
-            username: picked.1,
+            username: picked.username,
             skin: format!(
                 "data:image/png;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(&picked.2)
+                base64::engine::general_purpose::STANDARD.encode(&picked.skin_png)
             ),
             model: model.to_string(),
+            // Плащ витринного игрока (data-URL), если есть — 3D-модель
+            // на сайте наденет его же.
+            cape: picked.cape_png.map(|cape| {
+                format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(&cape)
+                )
+            }),
         }),
     )
         .into_response())
@@ -6516,6 +6524,8 @@ struct SiteShowcaseDto {
     username: String,
     skin: String,
     model: String,
+    /// Плащ (data-URL) или null — не у всех есть.
+    cape: Option<String>,
 }
 
 async fn public_guides(
