@@ -4,8 +4,8 @@
   "description": "StarDust launcher download page",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#080810",
-  "theme_color": "#080810",
+  "background_color": "#070611",
+  "theme_color": "#070611",
   "icons": [
     {
       "src": "/apple-touch-icon.png?v=palette-lunar",
