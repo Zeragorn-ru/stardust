@@ -92,7 +92,11 @@
       <div class="container">
         <div class="dock" aria-label="Состояние сервера">
           <div class="dock-cell"><span>Сервер</span><strong data-server-status>Проверяем</strong></div>
-          <div class="dock-cell"><span>Онлайн</span><strong data-server-players>—</strong></div>
+          <div class="dock-cell dock-cell--players">
+            <span>Онлайн</span>
+            <strong data-server-players>—</strong>
+            <button class="players-button" type="button" data-players-modal hidden>Все игроки</button>
+          </div>
           <div class="dock-cell"><span>Сборка</span><strong data-build-version>—</strong></div>
           <div class="dock-cell dock-cell--wide">
             <span>Адрес</span>

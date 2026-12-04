@@ -401,6 +401,7 @@ async function hydrateStatus() {
   } else if (players) {
     players.textContent = '—';
   }
+  updatePlayersModal(state);
   if (manifest.status === 'fulfilled' && manifest.value) {
     const data = manifest.value;
     const build = data.version || data.name || 'актуальна';
@@ -412,6 +413,60 @@ async function hydrateStatus() {
     if (version) version.textContent = 'Проверит лаунчер';
     renderBuildPanelFallback();
   }
+}
+
+/** Модалка «Все игроки»: полный онлайн-список с аватарами, в стиле модалок
+ *  лаунчера (blur-оверлей, пружинный вход, Escape/✕/клик-вне). Данные —
+ *  последние полученные server-status; обновляются при каждом hydrateStatus. */
+function updatePlayersModal(state) {
+  const button = document.querySelector('[data-players-modal]');
+  if (!button) return;
+  const players = state?.online ? state.players : [];
+  button.hidden = players.length === 0;
+  button.onclick = () => openPlayersModal(players, state?.onlineCount ?? 0);
+}
+
+function openPlayersModal(players, onlineCount) {
+  // Оверлей уже открыт — повторный клик не создаёт второй модалки.
+  if (document.querySelector('.players-overlay')) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'players-overlay';
+  overlay.setAttribute('role', 'presentation');
+  const avatar = (name) => `<img src="${adminBase}/public/avatars/${encodeURIComponent(name)}" alt="" loading="lazy" width="32" height="32">`;
+  overlay.innerHTML = `
+    <div class="players-modal" role="dialog" aria-modal="true" aria-label="Игроки онлайн">
+      <header class="players-modal__header">
+        <h2>Сейчас в игре</h2>
+        <span class="players-modal__count">${onlineCount} онлайн</span>
+        <button class="players-modal__close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <div class="players-modal__body">
+        ${players.map((name) => `<div class="players-modal__row">${avatar(name)}<strong>${escapeHtml(name)}</strong></div>`).join('')}
+      </div>
+      <footer class="players-modal__foot">Адрес сервера: play.stardust-mc.xyz</footer>
+    </div>`;
+  const close = () => {
+    // Анимация выхода: классы --closing, потом удаление из DOM.
+    if (overlay.classList.contains('players-overlay--closing')) return;
+    overlay.classList.add('players-overlay--closing');
+    overlay.querySelector('.players-modal').classList.add('players-modal--closing');
+    window.setTimeout(() => overlay.remove(), 180);
+    window.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+  overlay.addEventListener('click', (e) => {
+    // Прямой клик по подложке (не по модалке) закрывает.
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector('.players-modal__close').addEventListener('click', close);
+  window.addEventListener('keydown', onKey, true);
+  document.body.appendChild(overlay);
 }
 
 /** Состав сборки: плитки из живого манифеста (/admin/manifest) и чипы возле скина. */
