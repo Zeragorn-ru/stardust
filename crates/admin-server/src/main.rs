@@ -571,7 +571,7 @@ async fn main() {
         .route("/public/guides", get(public_guides))
         .route("/public/guides/:slug", get(public_guide))
         .route("/public/leaderboards", get(public_leaderboards))
-        .route("/public/site-showcase/skin", get(public_site_showcase_skin))
+        .route("/public/site-showcase", get(public_site_showcase))
         .route("/public/seasons", get(public_seasons))
         .route(
             "/public/seasons/:id/leaderboards",
@@ -6473,12 +6473,11 @@ async fn public_leaderboards(
     }))
 }
 
-/// PNG скина текущего витринного игрока. Ник и модель кладём в заголовки —
-/// сайт делает один запрос, и ник гарантированно совпадает со скином
-/// (каждый вызов random_site_showcase выбирает игрока заново). Кешируем
-/// коротко: за TTL игрок на витрине может смениться, но и скин у того же
-/// игрока может обновиться.
-async fn public_site_showcase_skin(
+/// Витрина на лендинге: случайный согласный игрок одним ответом — ник, скин
+/// (data-URL, CSP сайта разрешает `img-src data:`) и модель. Один SELECT —
+/// ник гарантированно совпадает со скином. Без кеширования: каждый заход на
+/// страницу даёт нового случайного игрока.
+async fn public_site_showcase(
     State(state): State<Shared>,
 ) -> Result<Response, ApiError> {
     let picked = state
@@ -6490,27 +6489,27 @@ async fn public_site_showcase_skin(
         protocol::SkinModel::Slim => "slim",
         protocol::SkinModel::Classic => "classic",
     };
-    // Ники с не-ASCII (эмодзи и т.п.) нельзя класть в заголовок как есть —
-    // кодируем: JS-сторона декодирует decodeURIComponent.
-    let username = percent_encoding::utf8_percent_encode(
-        &picked.1,
-        percent_encoding::NON_ALPHANUMERIC,
-    )
-    .to_string();
+    use base64::Engine as _;
     Ok((
         StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (
-                header::CACHE_CONTROL,
-                "public, max-age=60",
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(SiteShowcaseDto {
+            username: picked.1,
+            skin: format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&picked.2)
             ),
-            (header::HeaderName::from_static("x-skin-model"), model),
-            (header::HeaderName::from_static("x-showcase-username"), &username),
-        ],
-        picked.2,
+            model: model.to_string(),
+        }),
     )
         .into_response())
+}
+
+#[derive(Serialize)]
+struct SiteShowcaseDto {
+    username: String,
+    skin: String,
+    model: String,
 }
 
 async fn public_guides(

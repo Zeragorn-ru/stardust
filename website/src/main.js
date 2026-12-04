@@ -197,23 +197,13 @@ function initSkin() {
     nameTag.className = 'skin-name';
     nameTag.hidden = true;
     host.prepend(nameTag);
-    // Один запрос на PNG: ник и модель едут в заголовках, так что ник
-    // гарантированно тот же, что и скин (иначе два random-запроса вернут
-    // разных игроков).
-    let showcase = null;
-    try {
-      const response = await fetch(`${adminBase}/public/site-showcase/skin`);
-      if (response.ok) {
-        const username = response.headers.get('x-showcase-username');
-        showcase = {
-          url: URL.createObjectURL(await response.blob()),
-          username: username ? decodeURIComponent(username) : null,
-        };
-      }
-    } catch {
-      /* сеть/API недоступны — остаётся Steve */
-    }
-    const skinUrl = showcase?.url || '/steve.png';
+    // Один запрос: бэкенд сам выбирает случайного согласного игрока и отдаёт
+    // ник, скин (data-URL — CSP разрешает img-src data:) и модель одним
+    // JSON'ом, так что ник гарантированно тот же, что и скин. no-store —
+    // на каждый заход страницы новый случайный игрок.
+    const showcase = await fetchJson(`${adminBase}/public/site-showcase`).catch(() => null);
+    const skinUrl = showcase?.skin || '/steve.png';
+    const model = showcase?.model === 'slim' ? 'slim' : showcase?.model === 'classic' ? 'default' : undefined;
     if (showcase?.username) {
       nameTag.textContent = showcase.username;
       nameTag.hidden = false;
@@ -229,6 +219,7 @@ function initSkin() {
         width: host.clientWidth || 300,
         height: host.clientHeight || 400,
         skin: skinUrl,
+        model,
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
         zoom: 0.78,
       });
