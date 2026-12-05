@@ -50,6 +50,7 @@ mod api_v1;
 mod backup;
 mod crash_ai;
 mod external_ai;
+mod external_research;
 mod mods;
 mod shaders_public;
 

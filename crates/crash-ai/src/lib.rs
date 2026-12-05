@@ -527,6 +527,10 @@ pub struct ExternalVerdict {
     pub model: String,
     /// Когда проверено (RFC 3339).
     pub analyzed_at: String,
+    /// URL страницы мода на хостинге (Modrinth/CurseForge), если модель
+    /// нашла его по данным поиска; пусто — не нашла или файл самодельный.
+    #[serde(default)]
+    pub source_url: String,
 }
 
 /// Что было подано модели. `digest` — текстовый дайджест файла (манифесты,
@@ -536,6 +540,9 @@ pub struct ExternalFileInput<'a> {
     pub kind: &'a str,
     pub filename: &'a str,
     pub digest: &'a str,
+    /// Результаты поиска по хостингам (Modrinth/CurseForge), подготовленные
+    /// потребителем. Пусто — поиск не дал результатов или не настроен.
+    pub research: &'a str,
 }
 
 /// Лимит дайджеста: манифесты и списки файлов короткие, но злонамеренный
@@ -544,7 +551,8 @@ const MAX_EXTERNAL_DIGEST_CHARS: usize = 16_000;
 
 const EXTERNAL_SYSTEM_PROMPT: &str = "Ты — античит-аналитик приватного Minecraft-сервера. \
 На вход даётся дайджест стороннего файла (мод или ресурспак), который игрок положил \
-в папку сборки самостоятельно. Нужно решить, запрещён ли файл. \
+в папку сборки самостоятельно, и — при удаче — результаты поиска мода на хостингах \
+Modrinth/CurseForge. Нужно решить, запрещён ли файл. \
 \
 Запрещённые категории (ориентир, не исчерпывающий): \
 - xray — подсветка/обнаружение руд, игроков, пещер сквозь блоки; \
@@ -558,12 +566,18 @@ const EXTERNAL_SYSTEM_PROMPT: &str = "Ты — античит-аналитик �
 Мод разрешён, если по дайджесту это обычный контентный/технический/косметический мод. \
 Если данных мало или дайджест подозрительно обрезан — статус suspicious. \
 Не выдумывай то, чего нет в дайджесте. \
+Если в блоке «Поиск на хостингах» есть точное совпадение по имени — сверь описание \
+совпадения с содержимым дайджеста: совпадает и ничего запрещённого в дайджесте нет — \
+файл легитимный, укажи source_url страницы совпадения. Имена совпадают, но дайджест \
+содержит то, чего в описании быть не должно (чужие пакеты, обфускация, inject-код) — \
+файл подменён, статус forbidden. \
 \
 Поля ответа: status — forbidden / suspicious / allowed; category — одна из категорий \
 выше (для allowed — benign); reason — 1–2 коротких предложения по-русски, \
-объясняющие решение (называй конкретные признаки из дайджеста). \
+объясняющие решение (называй конкретные признаки из дайджеста); source_url — \
+URL страницы мода на хостинге из блока поиска (без совпадения — пустая строка). \
 Ответь СТРОГО одним JSON-объектом без markdown: \
-{\"status\": \"forbidden|suspicious|allowed\", \"category\": \"...\", \"reason\": \"...\"}.";
+{\"status\": \"forbidden|suspicious|allowed\", \"category\": \"...\", \"reason\": \"...\", \"source_url\": \"...\"}.";
 
 /// Прогоняет сторонний файл через провайдера и разбирает вердикт.
 pub async fn analyze_external_file(
@@ -571,10 +585,10 @@ pub async fn analyze_external_file(
     config: &Config,
     input: &ExternalFileInput<'_>,
 ) -> Result<ExternalVerdict, String> {
-    let kind = if input.kind == "resourcepack" {
-        "ресурспак"
-    } else {
-        "мод"
+    let kind = match input.kind {
+        "resourcepack" => "ресурспак",
+        "shader" => "шейдерпак",
+        _ => "мод",
     };
     let mut prompt = format!(
         "Файл: {kind} «{}»\nSHA-256: {}\n\n===== Дайджест содержимого =====\n{}\n",
@@ -582,6 +596,12 @@ pub async fn analyze_external_file(
         input.sha256,
         truncate_external_digest(input.digest),
     );
+    if !input.research.trim().is_empty() {
+        prompt.push_str(&format!(
+            "\n===== Поиск на хостингах (Modrinth/CurseForge, топ совпадений по имени файла) =====\n{}\n",
+            input.research
+        ));
+    }
     prompt.push_str(
         "\nОпредели: запрещён ли этот файл на сервере. Ответь одним JSON-объектом.\n",
     );
@@ -656,6 +676,8 @@ pub fn parse_external_verdict(content: &str, model: &str) -> Result<ExternalVerd
         category: String,
         #[serde(default)]
         reason: String,
+        #[serde(default)]
+        source_url: String,
     }
     let raw: RawVerdict =
         serde_json::from_str(json).map_err(|e| format!("ответ модели — не JSON-вердикт: {e}"))?;
@@ -670,12 +692,21 @@ pub fn parse_external_verdict(content: &str, model: &str) -> Result<ExternalVerd
     if raw.reason.trim().is_empty() {
         return Err("вердикт без объяснения".to_string());
     }
+    // URL приводим к нижнему регистру только в схеме/домене не трогаем —
+    // просто трим и проверка на http(s).
+    let source_url = raw.source_url.trim().to_string();
+    let source_url = if source_url.starts_with("https://") || source_url.starts_with("http://") {
+        source_url
+    } else {
+        String::new()
+    };
     Ok(ExternalVerdict {
         status,
         category,
         reason: one_line(&raw.reason),
         model: model.to_string(),
         analyzed_at: now_rfc3339(),
+        source_url,
     })
 }
 
@@ -706,8 +737,13 @@ pub fn external_file_notification(
         "suspicious" => "требует ручной проверки",
         _ => "разрешён",
     };
+    let source = if verdict.source_url.is_empty() {
+        String::new()
+    } else {
+        format!("\nИсточник: {}", verdict.source_url)
+    };
     format!(
-        "{emoji} AI-проверка стороннего файла{who}\n«{filename}» — {label}\n\n{}",
+        "{emoji} AI-проверка стороннего файла{who}\n«{filename}» — {label}\n\n{}{source}",
         verdict.reason
     )
 }
@@ -753,11 +789,29 @@ mod external_tests {
             reason: "X-ray текстуры".into(),
             model: "m".into(),
             analyzed_at: String::new(),
+            source_url: String::new(),
         };
         let text = external_file_notification(Some("Steve"), "xray.zip", &verdict);
         assert!(text.contains("Steve"));
         assert!(text.contains("xray.zip"));
         assert!(text.contains("ЗАПРЕЩЁН"));
+    }
+
+    #[test]
+    fn parse_external_verdict_reads_source_url() {
+        let verdict = parse_external_verdict(
+            r#"{"status":"allowed","category":"benign","reason":"известный мод","sourceUrl":"https://modrinth.com/mod/sodium"}"#,
+            "m",
+        )
+        .expect("verdict");
+        assert_eq!(verdict.source_url, "https://modrinth.com/mod/sodium");
+        // Не-URL в source_url отбрасывается.
+        let bad = parse_external_verdict(
+            r#"{"status":"allowed","category":"benign","reason":"ок","sourceUrl":"javascript:alert(1)"}"#,
+            "m",
+        )
+        .expect("verdict");
+        assert_eq!(bad.source_url, "");
     }
 }
 

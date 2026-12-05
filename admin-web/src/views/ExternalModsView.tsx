@@ -486,7 +486,17 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
                     {verdict && (
                       <small className="external-mod-verdict">
                         {verdict.status === "forbidden" ? "🚫" : verdict.status === "suspicious" ? "🟠" : "✅"}{" "}
-                        {VERDICT_LABEL[verdict.status]} — {verdict.reason}
+                        {VERDICT_LABEL[verdict.status]}
+                        {/* Категория нарушения из вердикта (xray, combat, …). */}
+                        {verdict.category && verdict.category !== "benign" ? ` · ${verdict.category}` : ""}
+                        {" — "}
+                        {verdict.reason}
+                        {verdict.sourceUrl && (
+                          <>
+                            {" · "}
+                            <a href={verdict.sourceUrl} target="_blank" rel="noreferrer">источник</a>
+                          </>
+                        )}
                       </small>
                     )}
                     {file.aiStatus === "failed" && (

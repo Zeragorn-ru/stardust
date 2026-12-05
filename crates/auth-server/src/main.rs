@@ -1914,6 +1914,10 @@ struct ExternalModEntry {
 struct ExternalPackEntry {
     filename: String,
     sha256: String,
+    /// Тип пака: `resourcepack` / `shader`. Старые клиенты поле не шлют —
+    /// считаем ресурспаком.
+    #[serde(default)]
+    kind: Option<String>,
     /// Образец пак-файла в base64 (см. ExternalModEntry.content).
     #[serde(default)]
     content: Option<String>,
@@ -1985,7 +1989,10 @@ async fn report_external_mods(
         )
         .await;
     }
+    // Моды, уже проверенные нейронкой (готовый вердикт по sha256), в Telegram
+    // не дублируются: админам интересно только новое/непроверенное.
     let mut unapproved = Vec::new();
+    let mut fresh = Vec::new();
     for entry in mods.iter().take(32) {
         let mod_id = entry.mod_id.as_deref().unwrap_or(&entry.jar_name);
         if !state
@@ -1993,7 +2000,15 @@ async fn report_external_mods(
             .is_external_mod_allowed(mod_id, &entry.jar_name, &entry.sha256)
             .await?
         {
+            let known = state
+                .store
+                .external_file_has_verdict(&entry.sha256)
+                .await
+                .unwrap_or(false);
             unapproved.push(entry);
+            if !known {
+                fresh.push(entry);
+            }
         }
         let jar_name = clean_alert_field(&entry.jar_name);
         let name = entry
@@ -2011,7 +2026,7 @@ async fn report_external_mods(
             .as_deref()
             .map(clean_alert_field)
             .unwrap_or_else(|| "неизвестно".to_string());
-        if unapproved
+        if fresh
             .last()
             .is_some_and(|candidate| std::ptr::eq(*candidate, entry))
         {
@@ -2033,14 +2048,10 @@ async fn report_external_mods(
             )
             .await?;
     } else if !mods.is_empty() {
-        summary = summary.chars().take(3900).collect();
-        let reply_markup = format!(
-            r#"{{"inline_keyboard":[[{{"text":"🚫 Забанить на час","callback_data":"ban1h:{}"}}]]}}"#,
-            account.uuid
-        );
-        // Журнал пишем до уведомления: отчёт о сторонних модах нужен админке и
-        // после того, как игрок запустился, — сбой доставки в Telegram его не
-        // отменяет.
+        // Журнал пишем всегда — отчёт о сторонних модах нужен админке и
+        // после того, как игрок запустился, — сбой доставки в Telegram его
+        // не отменяет. А вот в Telegram дублировать уже проверенные моды
+        // не нужно: алерт уходит только по непроверенным.
         state
             .store
             .record_server_log(
@@ -2051,12 +2062,19 @@ async fn report_external_mods(
                 serde_json::json!({ "mods": mods }),
             )
             .await?;
-        if let Err(e) = state
-            .store
-            .notify_admins_with_markup(&summary, Some(&reply_markup), None)
-            .await
-        {
-            tracing::warn!("[external_mods] уведомление админов: {e}");
+        if !fresh.is_empty() {
+            summary = summary.chars().take(3900).collect();
+            let reply_markup = format!(
+                r#"{{"inline_keyboard":[[{{"text":"🚫 Забанить на час","callback_data":"ban1h:{}"}}]]}}"#,
+                account.uuid
+            );
+            if let Err(e) = state
+                .store
+                .notify_admins_with_markup(&summary, Some(&reply_markup), None)
+                .await
+            {
+                tracing::warn!("[external_mods] уведомление админов: {e}");
+            }
         }
     }
 
@@ -2064,9 +2082,15 @@ async fn report_external_mods(
     // (без кнопки бана — пак сам по себе не повод).
     let packs = req.packs;
     for entry in packs.iter().take(32) {
+        // Старые клиенты без kind — ресурспаки; шейдеры помечены kind = "shader".
+        let kind = entry
+            .kind
+            .as_deref()
+            .filter(|kind| kind == &"shader" || kind == &"resourcepack")
+            .unwrap_or("resourcepack");
         save_external_sample(
             &state.store,
-            "resourcepack",
+            kind,
             &entry.filename,
             &entry.sha256,
             Some(&account.username),
@@ -2075,18 +2099,36 @@ async fn report_external_mods(
         .await;
     }
     if !packs.is_empty() {
+        // Уже проверенные нейронкой паки в Telegram не дублируем.
+        let has_shaders = packs.iter().take(32).any(|entry| {
+            entry
+                .kind
+                .as_deref()
+                .is_some_and(|kind| kind == "shader")
+        });
+        let pack_noun = if has_shaders { "паки" } else { "ресурспаки" };
         let mut pack_summary = format!(
-            "📦 Обнаружены сторонние ресурспаки при запуске Minecraft\nИгрок: «{}»\n\n",
-            clean_alert_field(&account.username),
+            "📦 Обнаружены сторонние {} при запуске Minecraft\nИгрок: «{}»\n\n",
+            pack_noun,
+            clean_alert_field(&account.username)
         );
+        let mut fresh_packs = 0usize;
         for entry in packs.iter().take(32) {
+            let known = state
+                .store
+                .external_file_has_verdict(&entry.sha256)
+                .await
+                .unwrap_or(false);
+            if known {
+                continue;
+            }
+            fresh_packs += 1;
             pack_summary.push_str(&format!(
                 "• {}\n  sha256: {}\n",
                 clean_alert_field(&entry.filename),
                 clean_alert_field(&entry.sha256),
             ));
         }
-        pack_summary = pack_summary.chars().take(3900).collect();
         state
             .store
             .record_server_log(
@@ -2097,8 +2139,11 @@ async fn report_external_mods(
                 serde_json::json!({ "packs": packs }),
             )
             .await?;
-        if let Err(e) = state.store.notify_admins(&pack_summary).await {
-            tracing::warn!("[external_resourcepacks] уведомление админов: {e}");
+        if fresh_packs > 0 {
+            pack_summary = pack_summary.chars().take(3900).collect();
+            if let Err(e) = state.store.notify_admins(&pack_summary).await {
+                tracing::warn!("[external_resourcepacks] уведомление админов: {e}");
+            }
         }
     }
     Ok(StatusCode::OK)

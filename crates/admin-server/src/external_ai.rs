@@ -70,7 +70,7 @@ pub fn prepare_digest(kind: &str, filename: &str, bytes: &[u8]) -> String {
 
 /// Имена манифестов для дайджеста по типу образца.
 fn manifest_names(kind: &str) -> &'static [&'static str] {
-    if kind == "resourcepack" {
+    if kind == "resourcepack" || kind == "shader" {
         &["pack.mcmeta"]
     } else {
         &[
@@ -113,6 +113,7 @@ pub async fn analyze_pending(state: &crate::Shared) -> Result<usize, String> {
     for file in &files {
         match run_analysis(state, &config, file).await {
             Ok(verdict) => {
+                apply_verdict_actions(state, file, &verdict).await;
                 notify(state, file, &verdict).await;
                 analyzed += 1;
             }
@@ -145,22 +146,27 @@ pub async fn analyze_file(state: &crate::Shared, sha256: &str) -> Result<crash_a
         bytes,
     };
     let verdict = run_analysis(state, &config, &pending).await?;
+    apply_verdict_actions(state, &pending, &verdict).await;
     notify(state, &pending, &verdict).await;
     Ok(verdict)
 }
 
-/// Общий шаг: дайджест → провайдер → запись вердикта/ошибки в БД.
+/// Общий шаг: дайджест → поиск на хостингах → провайдер → запись вердикта/ошибки в БД.
 async fn run_analysis(
     state: &crate::Shared,
     config: &crash_ai::Config,
     file: &PendingExternalFile,
 ) -> Result<crash_ai::ExternalVerdict, String> {
     let digest = prepare_digest(&file.kind, &file.filename, &file.bytes);
+    // Поиск на Modrinth/CurseForge: модель сверяет дайджест с описаниями
+    // известных модов. Ошибка поиска — не повод срывать анализ.
+    let research = crate::external_research::research_file(state, &file.kind, &file.filename).await;
     let input = ExternalFileInput {
         sha256: &file.sha256,
         kind: &file.kind,
         filename: &file.filename,
         digest: &digest,
+        research: &research,
     };
     match analyze_external_file(&state.http, config, &input).await {
         Ok(verdict) => {
@@ -187,8 +193,28 @@ async fn run_analysis(
     }
 }
 
-/// Уведомление админам в Telegram о вердикте.
+/// Автоматические действия по вердикту: запрещённый файл уходит в block
+/// rules — лаунчер удаляет его у всех игроков до запуска игры.
+async fn apply_verdict_actions(state: &crate::Shared, file: &PendingExternalFile, verdict: &crash_ai::ExternalVerdict) {
+    if verdict.status != "forbidden" {
+        return;
+    }
+    match state.store.add_auto_block_rule(&file.sha256, &verdict.reason).await {
+        Ok(true) => tracing::warn!(
+            "[external-ai] файл {} ({}) запрещён и заблокирован автоматически",
+            file.filename, file.sha256
+        ),
+        Ok(false) => {}
+        Err(e) => tracing::warn!("[external-ai] авто-блок {}: {e}", file.sha256),
+    }
+}
+
+/// Уведомление админам в Telegram о вердикте. Разрешённые файлы не шумят —
+/// их вердикт виден в админке, а повторные запуски не дёргают админов.
 async fn notify(state: &crate::Shared, file: &PendingExternalFile, verdict: &crash_ai::ExternalVerdict) {
+    if verdict.status == "allowed" {
+        return;
+    }
     // Кто первым прислал файл — берём из метаданных образца.
     let meta = state
         .store

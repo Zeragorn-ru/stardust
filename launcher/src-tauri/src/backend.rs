@@ -146,12 +146,16 @@ pub struct ExternalModReport {
     pub content: Option<String>,
 }
 
-/// Сторонний ресурспак для отчёта серверу (в уведомление админам).
+/// Сторонний пак для отчёта серверу (в уведомление админам).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalPackReport {
     pub filename: String,
     pub sha256: String,
+    /// Тип пака: `resourcepack` (по умолчанию для старых клиентов) или
+    /// `shader` — сервер хранит его в `external_mod_files.kind`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Образец пак-файла в base64 — те же лимиты, что у модов.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,

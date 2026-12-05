@@ -27,7 +27,10 @@ const VERSIONS_LIMIT: usize = 30;
 
 /// `gameId=432` — Minecraft, `classId=6` — моды в CurseForge.
 const CURSEFORGE_GAME_ID: &str = "432";
+/// classId обычных модов CurseForge.
 const CURSEFORGE_CLASS_ID: &str = "6";
+/// classId шейдерпаков CurseForge (категория Shaders).
+const CURSEFORGE_SHADER_CLASS_ID: &str = "6552";
 
 #[derive(Deserialize)]
 pub(crate) struct SearchQuery {
@@ -67,15 +70,15 @@ pub(crate) struct VersionsQuery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ModHit {
-    source: String,
-    id: String,
-    slug: String,
-    title: String,
-    description: String,
-    author: String,
-    icon_url: Option<String>,
-    downloads: i64,
-    categories: Vec<String>,
+    pub(crate) source: String,
+    pub(crate) id: String,
+    pub(crate) slug: String,
+    pub(crate) title: String,
+    pub(crate) description: String,
+    pub(crate) author: String,
+    pub(crate) icon_url: Option<String>,
+    pub(crate) downloads: i64,
+    pub(crate) categories: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -424,7 +427,18 @@ fn modrinth_facets(
     mc_version: &Option<String>,
     categories: &Option<String>,
 ) -> String {
-    let mut facets = vec!["[\"project_type:mod\"]".to_string()];
+    modrinth_facets_for("mod", loader, mc_version, categories)
+}
+
+/// Фасеты поиска Modrinth: `project_type` — `mod` или `shader` (поиск по
+/// шейдерам идёт по другому типу проектов).
+fn modrinth_facets_for(
+    project_type: &str,
+    loader: &Option<String>,
+    mc_version: &Option<String>,
+    categories: &Option<String>,
+) -> String {
+    let mut facets = vec![format!("[\"project_type:{project_type}\"]")];
     if let Some(mc) = mc_version {
         facets.push(format!("[\"versions:{mc}\"]"));
     }
@@ -1151,6 +1165,123 @@ pub(crate) async fn mod_detail(
         _ => unreachable!(),
     };
     Ok(Json(detail))
+}
+
+// ===== Lookup для AI-аналитика (external_research) =====
+// Обёртки без auth: вызываются фоновым воркером, а не из роутов.
+
+/// Топ совпадений Modrinth по имени (для research-блока AI). `kind` — тип
+/// образца (`mod` / `resourcepack` / `shader`): у шейдеров на Modrinth
+/// другой тип проектов, у паков не должно быть фасета загрузчика.
+pub(crate) async fn modrinth_lookup(
+    state: &Shared,
+    kind: &str,
+    query: &str,
+) -> Result<Vec<ModHit>, ApiError> {
+    let project_type = if kind == "shader" { "shader" } else { "mod" };
+    let empty = None;
+    let facets = modrinth_facets_for(project_type, &empty, &empty, &empty);
+    let mut url = reqwest::Url::parse("https://api.modrinth.com/v2/search")
+        .map_err(|e| upstream_error("Modrinth", e))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("query", query);
+        pairs.append_pair("limit", "5");
+        pairs.append_pair("offset", "0");
+        pairs.append_pair("index", "relevance");
+        pairs.append_pair("facets", &facets);
+    }
+    let resp = state
+        .http
+        .get(url)
+        .timeout(UPSTREAM_TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| upstream_error("Modrinth", e))?;
+    check_status(&resp, "Modrinth")?;
+    let parsed: MrSearch = resp
+        .json()
+        .await
+        .map_err(|e| upstream_error("Modrinth", e))?;
+    Ok(parsed
+        .hits
+        .into_iter()
+        .map(|h| ModHit {
+            source: "modrinth".to_string(),
+            id: h.project_id,
+            slug: h.slug,
+            title: h.title,
+            description: h.description,
+            author: h.author,
+            icon_url: h.icon_url,
+            downloads: h.downloads,
+            categories: h.display_categories,
+        })
+        .collect())
+}
+
+/// Топ совпадений CurseForge (для research-блока AI); без настроенного
+/// ключа — пусто, а не ошибка: research — вспомогательный сигнал,
+/// отсутствие ключа не ломает анализ. У шейдеров свой classId (категория
+/// Shaders), иначе поиск вернёт моды вместо паков.
+pub(crate) async fn curseforge_lookup(
+    state: &Shared,
+    kind: &str,
+    query: &str,
+) -> Result<Vec<ModHit>, ApiError> {
+    let class_id = if kind == "shader" {
+        CURSEFORGE_SHADER_CLASS_ID
+    } else {
+        CURSEFORGE_CLASS_ID
+    };
+    let key = match curseforge_key(state).await {
+        Ok(key) => key,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut url = reqwest::Url::parse("https://api.curseforge.com/v1/mods/search")
+        .map_err(|e| upstream_error("CurseForge", e))?;
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("gameId", CURSEFORGE_GAME_ID);
+        pairs.append_pair("classId", class_id);
+        pairs.append_pair("searchFilter", query);
+        pairs.append_pair("sortField", "2");
+        pairs.append_pair("sortOrder", "desc");
+        pairs.append_pair("pageSize", "5");
+    }
+    let resp = state
+        .http
+        .get(url)
+        .timeout(UPSTREAM_TIMEOUT)
+        .header("x-api-key", &key)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|e| upstream_error("CurseForge", e))?;
+    check_status(&resp, "CurseForge")?;
+    let parsed: CfSearchResp = resp
+        .json()
+        .await
+        .map_err(|e| upstream_error("CurseForge", e))?;
+    Ok(parsed
+        .data
+        .into_iter()
+        .map(|m| ModHit {
+            source: "curseforge".to_string(),
+            id: m.id.to_string(),
+            slug: m.slug,
+            title: m.name,
+            description: m.summary,
+            author: m
+                .authors
+                .first()
+                .map(|a| a.name.clone())
+                .unwrap_or_default(),
+            icon_url: m.logo.and_then(|l| l.url),
+            downloads: m.download_count,
+            categories: m.categories.into_iter().map(|c| c.name).collect(),
+        })
+        .collect())
 }
 
 #[cfg(test)]

@@ -586,8 +586,7 @@ impl Store {
 
         /// Сохраняет образец. Первый приславший выигрывает: файл с известным
         /// хэшем не перезаписывается (дедуп; имя может отличаться — не важно).
-        pub async fn put_external_mod_file(
-            &self,
+        pub async fn put_external_mod_file(            &self,
             sha256: &str,
             kind: &str,
             filename: &str,
@@ -646,6 +645,43 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?;
             Ok(row)
+        }
+
+        /// Есть ли у образца уже готовый AI-вердикт. Повторные запуски с
+        /// уже известным модом не должны шуметь в Telegram: вердикт не
+        /// изменился, админы его уже видели.
+        pub async fn external_file_has_verdict(&self, sha256: &str) -> Result<bool, StoreError> {
+            let known: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM external_mod_files
+                    WHERE sha256 = $1 AND ai_status = 'done'
+                )",
+            )
+            .bind(sha256)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(known)
+        }
+
+        /// Автоматический block rule по вердикту «запрещён»: лаунчер
+        /// удаляет такой файл до запуска игры (правила едут в манифесте).
+        /// Правило без имени — только по sha256, ложных срабатываний нет.
+        pub async fn add_auto_block_rule(&self, sha256: &str, reason: &str) -> Result<bool, StoreError> {
+            let inserted = sqlx::query(
+                "INSERT INTO external_mod_block_rules (sha256, name_substring)
+                 SELECT $1, NULL
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM external_mod_block_rules WHERE sha256 = $1
+                 )",
+            )
+            .bind(sha256)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+            if inserted > 0 {
+                tracing::info!("[external-ai] авто-блок файла {sha256}: {reason}");
+            }
+            Ok(inserted > 0)
         }
 
         /// Образцы без AI-вердикта. Активный 'pending' не трогаем (его

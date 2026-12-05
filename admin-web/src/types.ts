@@ -458,6 +458,7 @@ export interface ExternalModFileVerdict {
   reason: string;
   model: string;
   analyzedAt: string;
+  sourceUrl?: string;
 }
 
 // ───── Детали мода ─────

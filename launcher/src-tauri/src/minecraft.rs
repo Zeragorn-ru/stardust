@@ -464,43 +464,48 @@ fn purge_external_files(
         removed.push(name);
     }
 
-    // --- resourcepacks/: всё, чего нет в реестре лаунчерных паков ---
-    let dir = game_dir.join("resourcepacks");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Ok(removed);
-    };
-    let registered: std::collections::HashSet<String> = registry
-        .names(crate::shaders::PackKind::ResourcePack)
-        .iter()
-        .map(|name| name.to_ascii_lowercase())
-        .collect();
-    let mut removed_packs: Vec<String> = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
+    // --- resourcepacks/ и shaderpacks/: всё, чего нет в реестре лаунчерных паков ---
+    for (dir_name, kind) in [
+        ("resourcepacks", crate::shaders::PackKind::ResourcePack),
+        ("shaderpacks", crate::shaders::PackKind::Shader),
+    ] {
+        let dir = game_dir.join(dir_name);
+        let Ok(entries) = fs::read_dir(&dir) else {
             continue;
+        };
+        let registered: std::collections::HashSet<String> = registry
+            .names(kind)
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        let mut removed_packs: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if crate::shaders::is_pack_aux_file(&name) {
+                continue;
+            }
+            if registered.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
+            fs::remove_file(&path)
+                .map_err(|error| format!("Не удалось удалить сторонний пак {name}: {error}"))?;
+            removed.push(format!("{dir_name}/{name}"));
+            removed_packs.push(name);
         }
-        let name = path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if crate::shaders::is_pack_aux_file(&name) {
-            continue;
-        }
-        if registered.contains(&name.to_ascii_lowercase()) {
-            continue;
-        }
-        fs::remove_file(&path)
-            .map_err(|error| format!("Не удалось удалить сторонний ресурспак {name}: {error}"))?;
-        removed.push(format!("resourcepacks/{name}"));
-        removed_packs.push(name);
-    }
-    // Соседние иконки/настройки Iris удалённых паков тоже не нужны.
-    for name in &removed_packs {
-        for suffix in [crate::shaders::ICON_SUFFIX, ".txt"] {
-            let extra = dir.join(format!("{name}{suffix}"));
-            if extra.is_file() {
-                let _ = fs::remove_file(&extra);
+        // Соседние иконки/настройки Iris удалённых паков тоже не нужны.
+        for name in &removed_packs {
+            for suffix in [crate::shaders::ICON_SUFFIX, ".txt"] {
+                let extra = dir.join(format!("{name}{suffix}"));
+                if extra.is_file() {
+                    let _ = fs::remove_file(&extra);
+                }
             }
         }
     }
@@ -508,10 +513,11 @@ fn purge_external_files(
     Ok(removed)
 }
 
-/// Сторонние ресурспаки для отчёта серверу: файлы каталога, отсутствующие
-/// в реестре лаунчерных. Вызывается после purge, так что с включённым
-/// режимом очистки список почти всегда пуст — отчёт нужен, чтобы админ
-/// видел попытки.
+/// Сторонние паки для отчёта серверу: файлы каталогов, отсутствующие
+/// в реестре лаунчерных. Обходит оба каталога — `resourcepacks/` и
+/// `shaderpacks/` (шейдеры отмечаются kind = `shader`). Вызывается после
+/// purge, так что с включённым режимом очистки список почти всегда пуст —
+/// отчёт нужен, чтобы админ видел попытки.
 /// Лимиты античит-образцов: один файл не больше 8 МБ, на отчёт суммарно
 /// не больше 16 МБ. Файлы сверх лимита уходят метаданными без содержимого —
 /// сервер их не скачает, но хэш всё равно останется в отчёте.
@@ -536,38 +542,54 @@ fn read_sample(path: &Path, budget: &mut u64) -> Option<String> {
 fn scan_external_packs(
     game_dir: &Path,
     registry: &crate::shaders::PackRegistry,
-) -> Vec<crate::backend::ExternalPackReport> {    let dir = game_dir.join("resourcepacks");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let registered: std::collections::HashSet<String> = registry
-        .names(crate::shaders::PackKind::ResourcePack)
-        .iter()
-        .map(|name| name.to_ascii_lowercase())
-        .collect();
+) -> Vec<crate::backend::ExternalPackReport> {
+    // (каталог, kind для сервера) — единый проход по обоим типам паков.
+    let dirs: [(&str, crate::shaders::PackKind); 2] = [
+        ("resourcepacks", crate::shaders::PackKind::ResourcePack),
+        ("shaderpacks", crate::shaders::PackKind::Shader),
+    ];
     let mut reports = Vec::new();
     let mut sample_budget = SAMPLE_MAX_TOTAL_BYTES;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let filename = path
-            .file_name()
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if crate::shaders::is_pack_aux_file(&filename)
-            || registered.contains(&filename.to_ascii_lowercase())
-        {
-            continue;
-        }
-        let Ok(sha256) = crate::sha256::compute_sha256_file(&path) else {
+    for (dir_name, kind) in dirs {
+        let kind_label = match kind {
+            crate::shaders::PackKind::Shader => "shader",
+            crate::shaders::PackKind::ResourcePack => "resourcepack",
+        };
+        let Ok(entries) = fs::read_dir(game_dir.join(dir_name)) else {
             continue;
         };
-        let content = read_sample(&path, &mut sample_budget);
-        reports.push(crate::backend::ExternalPackReport { filename, sha256, content });
-        if reports.len() >= 32 {
-            break;
+        let registered: std::collections::HashSet<String> = registry
+            .names(kind)
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let filename = path
+                .file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if crate::shaders::is_pack_aux_file(&filename)
+                || registered.contains(&filename.to_ascii_lowercase())
+            {
+                continue;
+            }
+            let Ok(sha256) = crate::sha256::compute_sha256_file(&path) else {
+                continue;
+            };
+            let content = read_sample(&path, &mut sample_budget);
+            reports.push(crate::backend::ExternalPackReport {
+                filename,
+                sha256,
+                kind: Some(kind_label.to_string()),
+                content,
+            });
+            if reports.len() >= 32 {
+                return reports;
+            }
         }
     }
     reports.sort_by(|a, b| a.filename.cmp(&b.filename));
@@ -706,6 +728,42 @@ fn remove_blocked_external_mods(
             format!("Не удалось удалить заблокированный мод {jar_name}: {error}")
         })?;
         removed.push(jar_name);
+    }
+
+    // Паки (ресурспаки и шейдеры): блокировка только по sha256 — по имени
+    // опасно (чужой пак может называться как лаунчерный).
+    let pack_dirs = ["resourcepacks", "shaderpacks"];
+    for dir_name in pack_dirs {
+        let Ok(entries) = fs::read_dir(game_dir.join(dir_name)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if crate::shaders::is_pack_aux_file(&name) {
+                continue;
+            }
+            let Ok(sha256) = crate::sha256::compute_sha256_file(&path) else {
+                continue;
+            };
+            let blocked = policy
+                .block_rules
+                .iter()
+                .any(|rule| rule.sha256.as_deref() == Some(sha256.as_str()));
+            if !blocked {
+                continue;
+            }
+            fs::remove_file(&path).map_err(|error| {
+                format!("Не удалось удалить заблокированный пак {name}: {error}")
+            })?;
+            removed.push(format!("{dir_name}/{name}"));
+        }
     }
 
     Ok(removed)
