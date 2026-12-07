@@ -3152,12 +3152,13 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
     }
 
     // Индивидуальный запрет сторонних файлов: спрашиваем у auth-server по
-    // токену игрока (фоллбэк — кеш последнего ответа). В админском режиме
-    // (проверка сборки пропущена) очистка не применяется, как и раньше.
+    // токену игрока (фоллбэк — суточный кеш ответа на этот аккаунт). В
+    // админском режиме (проверка сборки пропущена) очистка не применяется,
+    // как и раньше.
     let purge_external = if settings.skip_build_check {
         false
     } else {
-        backend::fetch_external_policy(&state.http(), &token, &data_dir)
+        backend::fetch_external_policy(&state.http(), &token, &data_dir, &profile_id)
             .await
             .purge_external
     };
