@@ -186,6 +186,7 @@ async fn main() {
         .route("/api/logout", post(logout))
         .route("/api/session", get(session))
         .route("/api/account", get(account_me))
+        .route("/api/external-policy", get(external_policy))
         .route("/api/account/username", post(change_username))
         .route("/api/account/password", post(change_password))
         .route("/api/account/delete", post(delete_account))
@@ -792,6 +793,28 @@ async fn account_me(
         is_admin: account.is_admin(),
         ban,
     }))
+}
+
+/// Индивидуальная политика сторонних файлов для лаунчера: запрашивается
+/// по токену игрока перед запуском игры. Блок-лист общий и приходит
+/// в манифесте; здесь — только per-player запрет («непослушные игроки»).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalPolicyResponse {
+    purge_external: bool,
+}
+
+async fn external_policy(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<ExternalPolicyResponse>, ApiError> {
+    let account = current_account(&state, &headers).await?;
+    let purge_external = state
+        .store
+        .external_purge_for(&account.uuid)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(ExternalPolicyResponse { purge_external }))
 }
 
 /// Смена ника владельца сессии.

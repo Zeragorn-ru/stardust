@@ -86,8 +86,6 @@ export interface Settings {
   crashAiApiKeySet?: boolean;
   /** Установлен ли ключ CurseForge (для поиска модов оттуда). */
   curseforgeApiKeySet?: boolean;
-  /** Режим «непослушных игроков»: лаунчер удаляет чужие моды и ресурспаки. */
-  purgeExternal?: boolean;
 }
 
 // ───── Сезоны и релизы лаунчера ─────
@@ -439,10 +437,17 @@ export interface ExternalModBlockRule {
   createdAt: string;
 }
 
+/** Игрок с индивидуальным запретом сторонних файлов. */
+export interface ExternalPurgePlayer {
+  uuid: string;
+  username: string;
+  createdAt: string;
+}
+
 /** Скачанный образец стороннего файла (мод/ресурспак) — метаданные + вердикт AI. */
 export interface ExternalModFile {
   sha256: string;
-  kind: "mod" | "resourcepack";
+  kind: "mod" | "resourcepack" | "shader";
   filename: string;
   sizeBytes: number;
   reportedBy?: string;

@@ -61,8 +61,10 @@ pub struct LaunchOptions {
     pub skip_build_check: bool,
     pub profile: PlayerProfile,
     pub access_token: String,
+    /// Индивидуальный запрет сторонних файлов (per-player, из
+    /// auth-server /api/external-policy): при запуске удаляется всё чужое.
+    pub purge_external: bool,
 }
-
 pub async fn launch(
     app: AppHandle,
     http: &reqwest::Client,
@@ -86,6 +88,7 @@ pub async fn launch(
         skip_build_check,
         profile,
         access_token,
+        purge_external,
     } = options;
 
     // Cancel checkpoint: весь конвейер подготовки (манифест → Java → версии →
@@ -278,12 +281,9 @@ pub async fn launch(
             );
         }
 
-        // Режим «непослушных игроков» (флаг из админки): чужие моды и
-        // ресурспаки сносятся до запуска JVM — играть с ними нельзя.
-        let purge_external = manifest
-            .as_ref()
-            .and_then(|value| value.external_mod_policy.as_ref())
-            .is_some_and(|policy| policy.purge_external);
+        // Режим «непослушных игроков» (per-player флаг, приходит из
+        // LaunchOptions): чужие моды, ресурспаки и шейдеры сносятся до
+        // запуска JVM — играть с ними нельзя.
         let registry = crate::shaders::load_pack_registry(&app).await;
         if purge_external {
             let purged = purge_external_files(&game_dir, manifest.as_ref(), &registry)?;

@@ -161,6 +161,15 @@ pub struct PendingExternalFile {
     pub bytes: Vec<u8>,
 }
 
+/// Игрок с индивидуальным запретом сторонних файлов (админка).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalPurgePlayer {
+    pub uuid: String,
+    pub username: String,
+    pub created_at: String,
+}
+
 impl Store {
     pub async fn is_external_mod_allowed(
         &self,
@@ -287,15 +296,63 @@ impl Store {
     }
 
     pub async fn external_mod_policy(&self) -> Result<ExternalModPolicy, StoreError> {
-        let purge_external = self
-            .get_setting(SETTING_EXTERNAL_PURGE)
-            .await?
-            .is_some_and(|value| value.trim() == "1");
         Ok(ExternalModPolicy {
             allowlist: self.list_external_mod_allowlist().await?,
             block_rules: self.list_external_mod_block_rules().await?,
-            purge_external,
         })
+    }
+
+    /// Включён ли для игрока индивидуальный запрет сторонних файлов
+    /// (режим «непослушных игроков» — теперь per-player, см.
+    /// `external_purge_players`).
+    pub async fn external_purge_for(&self, uuid: &str) -> Result<bool, StoreError> {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM external_purge_players WHERE uuid = $1)",
+        )
+        .bind(uuid)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(known)
+    }
+
+    /// Список игроков с индивидуальным запретом (для админки).
+    pub async fn list_external_purge_players(&self) -> Result<Vec<ExternalPurgePlayer>, StoreError> {
+        let rows = sqlx::query_as(
+            "SELECT uuid, username, created_at FROM external_purge_players ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(uuid, username, created_at): (String, String, OffsetDateTime)| {
+                ExternalPurgePlayer {
+                    uuid,
+                    username,
+                    created_at: format_recorded_at(created_at),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn add_external_purge_player(&self, uuid: &str, username: &str) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO external_purge_players (uuid, username) VALUES ($1, $2)
+             ON CONFLICT (uuid) DO UPDATE SET username = EXCLUDED.username",
+        )
+        .bind(uuid)
+        .bind(username)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn remove_external_purge_player(&self, uuid: &str) -> Result<bool, StoreError> {
+        let deleted = sqlx::query("DELETE FROM external_purge_players WHERE uuid = $1")
+            .bind(uuid)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(deleted > 0)
     }
 
     pub async fn record_telemetry(&self, heartbeat: &TelemetryHeartbeat) -> Result<(), StoreError> {

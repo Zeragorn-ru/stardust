@@ -3151,6 +3151,17 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
         }
     }
 
+    // Индивидуальный запрет сторонних файлов: спрашиваем у auth-server по
+    // токену игрока (фоллбэк — кеш последнего ответа). В админском режиме
+    // (проверка сборки пропущена) очистка не применяется, как и раньше.
+    let purge_external = if settings.skip_build_check {
+        false
+    } else {
+        backend::fetch_external_policy(&state.http(), &token, &data_dir)
+            .await
+            .purge_external
+    };
+
     let (mut child, external, launched_game_dir, launched_manifest) = minecraft::launch(
         app.clone(),
         &state.http(),
@@ -3164,6 +3175,7 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
             skip_build_check: settings.skip_build_check,
             profile,
             access_token: token.clone(),
+            purge_external,
         },
     )
     .await?;

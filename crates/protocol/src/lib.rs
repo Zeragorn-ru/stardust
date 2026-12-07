@@ -244,17 +244,15 @@ pub struct ModProfile {
     pub description: Option<String>,
 }
 
-/// Политика сторонних модов для лаунчера и серверной проверки.
+/// Политика сторонних модов для лаунчера и серверной проверки. Блок-лист —
+/// общий для всех игроков. Индивидуальный запрет (режим «непослушных
+/// игроков») больше не здесь: он per-player и приходит лаунчеру отдельно
+/// по токену игрока (`GET /api/external-policy` на auth-server).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalModPolicy {
     pub allowlist: Vec<ExternalModAllowlistEntry>,
     pub block_rules: Vec<ExternalModBlockRule>,
-    /// Режим «непослушных игроков»: лаунчер при запуске удаляет из `mods/`
-    /// всё, чего нет в манифесте, и из `resourcepacks/` всё, что не
-    /// скачивалось через лаунчер (см. реестр лаунчерных паков).
-    #[serde(default)]
-    pub purge_external: bool,
 }
 
 /// Разрешённый сторонний мод.

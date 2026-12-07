@@ -11,10 +11,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
-import type { ExternalModAllowlistEntry, ExternalModBlockRule, ExternalModFile } from "../types";
+import type { ExternalModAllowlistEntry, ExternalModBlockRule, ExternalModFile, ExternalPurgePlayer } from "../types";
 import { useConfirm, useToast } from "../ui/feedback";
 import { Field, FieldInput, fieldTouchedError } from "../ui/Field";
-import { Toggle } from "../ui/kit";
 import { LoadPanel } from "../ui/EmptyState";
 
 // Валидация хеша — та же, что на бэкенде (64 hex-символа).
@@ -52,10 +51,13 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Режим «непослушных игроков»: лаунчер удаляет чужие моды и ресурспаки
-  // перед запуском. Оптимистично переключаем и откатываем при ошибке.
-  const [purgeExternal, setPurgeExternal] = useState(false);
+  // Индивидуальный запрет сторонних файлов: список игроков, у которых
+  // лаунчер при запуске удаляет всё чужое. Добавление по нику, удаление —
+  // по uuid из списка.
+  const [purgePlayers, setPurgePlayers] = useState<ExternalPurgePlayer[]>([]);
+  const [purgeUsername, setPurgeUsername] = useState("");
   const [purgeSaving, setPurgeSaving] = useState(false);
+  const [purgeBusy, setPurgeBusy] = useState<string | null>(null);
 
   // Поля формы allow: хеш + подпись (modId/jarName), по которой запись
   // опознают в списке и в отчётах лаунчера.
@@ -75,15 +77,15 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
     setLoading(true);
     setError(null);
     try {
-      const [allowlistResponse, rulesResponse, settings, filesResponse] = await Promise.all([
+      const [allowlistResponse, rulesResponse, purgeResponse, filesResponse] = await Promise.all([
         api.listExternalModAllowlist(),
         api.listExternalModBlockRules(),
-        api.getSettings(),
+        api.listExternalPurgePlayers(),
         api.listExternalModFiles(),
       ]);
       setAllowlist(allowlistResponse.entries);
       setRules(rulesResponse.rules);
-      setPurgeExternal(Boolean(settings.purgeExternal));
+      setPurgePlayers(purgeResponse.players);
       setFiles(filesResponse.files);
     } catch (reason) {
       // Ошибку загрузки показываем панелью с кнопкой «Повторить» (как в
@@ -189,29 +191,43 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
     }
   }
 
-  async function togglePurgeExternal(enabled: boolean) {
-    // Включение — опасное действие (у игроков удалятся «лишние» файлы):
-    // просим подтверждение. Выключение — просто выключаем.
-    if (enabled) {
-      const ok = await confirm({
-        title: "Включить удаление сторонних файлов?",
-        body: "При запуске игры лаунчер удалит у всех игроков моды вне сборки и ресурспаки, установленные не через лаунчер. Файлы не восстанавливаются.",
-        confirmText: "Включить",
-        danger: true,
-      });
-      if (!ok) return;
-    }
+  async function addPurgePlayer(event: React.FormEvent) {
+    event.preventDefault();
+    const username = purgeUsername.trim();
+    if (!username || purgeSaving) return;
+    // Опасное действие: у этого игрока при запуске удалятся «лишние» файлы.
+    const ok = await confirm({
+      title: "Запретить сторонние файлы игроку?",
+      body: `При запуске игры лаунчер удалит у ${username} моды вне сборки, ресурспаки и шейдеры, установленные не через лаунчер. Файлы не восстанавливаются.`,
+      confirmText: "Запретить",
+      danger: true,
+    });
+    if (!ok) return;
     setPurgeSaving(true);
-    const previous = purgeExternal;
-    setPurgeExternal(enabled);
     try {
-      await api.saveSettings({ purgeExternal: enabled });
-      toast.success(enabled ? "Режим включён" : "Режим выключен");
+      await api.addExternalPurgePlayer({ username });
+      setPurgeUsername("");
+      const response = await api.listExternalPurgePlayers();
+      setPurgePlayers(response.players);
+      toast.success(`Игроку ${username} запрещены сторонние файлы`);
     } catch (reason) {
-      setPurgeExternal(previous);
-      toast.error(reason instanceof ApiError ? reason.message : "Не удалось сохранить настройку");
+      toast.error(reason instanceof ApiError ? reason.message : "Не удалось добавить игрока");
     } finally {
       setPurgeSaving(false);
+    }
+  }
+
+  async function removePurgePlayer(player: ExternalPurgePlayer) {
+    if (purgeBusy) return;
+    setPurgeBusy(player.uuid);
+    try {
+      await api.removeExternalPurgePlayer(player.uuid);
+      setPurgePlayers((current) => current.filter((item) => item.uuid !== player.uuid));
+      toast.success(`Игроку ${player.username} разрешены сторонние файлы`);
+    } catch (reason) {
+      toast.error(reason instanceof ApiError ? reason.message : "Не удалось убрать игрока");
+    } finally {
+      setPurgeBusy(null);
     }
   }
 
@@ -262,32 +278,65 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
         <span className="muted">Совпавшие JAR-файлы будут удалены из папки mods. Блокировка по хешу имеет приоритет над разрешением.</span>
       </section>
 
-      {/* Режим «непослушных игроков»: грубая очистка поверх точечных правил.
-          Лейбл чекбокса — как у прочих форм настроек админки. */}
+      {/* Индивидуальный запрет сторонних файлов: список игроков, у которых
+          лаунчер при запуске удаляет всё чужое. */}
       <section className="panel panel-flat">
         <div className="section-head">
           <div>
             <span className="eyebrow">Очистка сторонних файлов</span>
-            <h2>Режим «непослушных игроков»</h2>
+            <h2>Запрет для отдельных игроков</h2>
           </div>
+          <span className="badge">{purgePlayers.length}</span>
         </div>
-        <div className="external-mods-toggle">
-          <Toggle
-            checked={purgeExternal}
-            disabled={purgeSaving || loading}
-            onChange={(checked) => void togglePurgeExternal(checked)}
-            label={
-              <span>
-                <strong>Удалять всё чужое при запуске</strong>
-                <small className="muted">
-                  Лаунчер удалит из папки mods всё, чего нет в сборке, а из ресурс­паков — всё, что
-                  установлено не через лаунчер. Уведомления о сторонних файлах приходят админам
-                  независимо от этого переключателя.
-                </small>
-              </span>
-            }
-          />
-        </div>
+        <form className="external-mod-rule-form" onSubmit={addPurgePlayer}>
+          <label>
+            <span>Ник игрока</span>
+            <input
+              value={purgeUsername}
+              onChange={(event) => setPurgeUsername(event.target.value)}
+              placeholder="Steve"
+              disabled={purgeSaving || loading}
+              aria-label="Ник игрока для запрета сторонних файлов"
+            />
+          </label>
+          <button type="submit" disabled={purgeSaving || loading || purgeUsername.trim() === ""}>
+            {purgeSaving ? "Добавляем…" : "Запретить"}
+          </button>
+        </form>
+        {loading ? (
+          <LoadPanel aria-label="Загрузка списка запрета" />
+        ) : purgePlayers.length === 0 ? (
+          <div className="external-mod-empty">
+            <strong>Запрет никому не назначен</strong>
+            <p className="muted">
+              Указанным здесь игрокам лаунчер при запуске удалит моды вне сборки и паки, установленные
+              не через лаунчер. Уведомления о сторонних файлах приходят админам независимо от этого
+              списка.
+            </p>
+          </div>
+        ) : (
+          <div className="external-mod-list">
+            {purgePlayers.map((player) => (
+              <article className="external-mod-row" key={player.uuid}>
+                <div className="external-mod-row__main">
+                  <strong>{player.username}</strong>
+                  <code>{player.uuid}</code>
+                </div>
+                <div className="external-mod-row__actions">
+                  <button
+                    className="secondary"
+                    type="button"
+                    disabled={purgeBusy === player.uuid}
+                    aria-label={`Разрешить сторонние файлы игроку ${player.username}`}
+                    onClick={() => void removePurgePlayer(player)}
+                  >
+                    {purgeBusy === player.uuid ? "Убираем…" : "Разрешить"}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="panel panel-flat">

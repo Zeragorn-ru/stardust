@@ -132,6 +132,62 @@ pub async fn fetch_manifest(
     }
 }
 
+/// Индивидуальная политика сторонних файлов игрока (запрос по его токену).
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalPolicy {
+    /// Удалять при запуске всё чужое (режим «непослушных игроков»).
+    pub purge_external: bool,
+}
+
+/// Запрашивает per-player политику у auth-server'а. При сетевой ошибке
+/// отдаёт последнюю известную версию из кеша — как fetch_manifest: запрет
+/// должен действовать и офлайн, если он был включён при последней связи.
+pub async fn fetch_external_policy(
+    client: &reqwest::Client,
+    token: &str,
+    data_dir: &std::path::Path,
+) -> ExternalPolicy {
+    let cache_path = data_dir.join("cached-external-policy.json");
+    match client
+        .get(format!("{}/api/external-policy", base_url()))
+        .bearer_auth(token)
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => match resp.json::<ExternalPolicy>().await {
+            Ok(policy) => {
+                if let Ok(bytes) = serde_json::to_vec(&policy) {
+                    let _ = crate::fsutil::write_atomic(&cache_path, &bytes);
+                }
+                policy
+            }
+            Err(e) => {
+                tracing::warn!("[policy] некорректный ответ external-policy: {e}");
+                read_cached_policy(&cache_path)
+            }
+        },
+        Ok(resp) => {
+            tracing::warn!(
+                "[policy] external-policy вернул {}, используем кеш",
+                resp.status()
+            );
+            read_cached_policy(&cache_path)
+        }
+        Err(e) => {
+            tracing::warn!("[policy] external-policy недоступен ({e}), используем кеш");
+            read_cached_policy(&cache_path)
+        }
+    }
+}
+
+fn read_cached_policy(path: &std::path::Path) -> ExternalPolicy {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalModReport {

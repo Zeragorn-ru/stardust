@@ -313,7 +313,7 @@ function InfraSection() {
             </div>
             <div className="kit-infra-row">
               <span>Очистка чужих модов</span>
-              <StatusLine label={settings.data.purgeExternal ? "включена" : "выключена"} ok={Boolean(settings.data.purgeExternal)} />
+              <span className="muted">по игрокам — в разделе античита</span>
             </div>
           </>
         ) : null}

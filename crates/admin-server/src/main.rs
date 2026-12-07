@@ -498,6 +498,14 @@ async fn main() {
             "/api/server/external-mod-block-rules/:id",
             axum::routing::delete(remove_external_mod_block_rule),
         )
+        .route(
+            "/api/server/external-purge-players",
+            get(list_external_purge_players).post(add_external_purge_player),
+        )
+        .route(
+            "/api/server/external-purge-players/:uuid",
+            axum::routing::delete(remove_external_purge_player),
+        )
         .route("/api/server/external-files", get(list_external_files))
         .route(
             "/api/server/external-files/:sha/download",
@@ -1102,10 +1110,6 @@ struct SettingsDto {
     /// Установлен ли ключ CurseForge (нужен для поиска модов оттуда).
     #[serde(rename = "curseforgeApiKeySet")]
     curseforge_api_key_set: bool,
-    /// Режим «непослушных игроков»: лаунчер при запуске удаляет чужие
-    /// моды и ресурспаки (см. ExternalModPolicy.purge_external).
-    #[serde(rename = "purgeExternal")]
-    purge_external: bool,
 }
 
 async fn load_settings_dto(state: &Shared) -> Result<SettingsDto, ApiError> {
@@ -1130,7 +1134,6 @@ async fn load_settings_dto(state: &Shared) -> Result<SettingsDto, ApiError> {
         SETTING_CRASH_AI_MODEL,
         SETTING_CRASH_AI_API_KEY,
         store::SETTING_CURSEFORGE_API_KEY,
-        store::server_telemetry::SETTING_EXTERNAL_PURGE,
     ];
     let map = state
         .store
@@ -1175,9 +1178,6 @@ async fn load_settings_dto(state: &Shared) -> Result<SettingsDto, ApiError> {
             .unwrap_or(false),
         curseforge_api_key_set: get(store::SETTING_CURSEFORGE_API_KEY)
             .map(|k| !k.trim().is_empty())
-            .unwrap_or(false),
-        purge_external: get(store::server_telemetry::SETTING_EXTERNAL_PURGE)
-            .map(|v| v.trim() == "1")
             .unwrap_or(false),
     })
 }
@@ -1246,8 +1246,6 @@ struct UpdateSettingsRequest {
     crash_ai_api_key: Option<String>,
     #[serde(rename = "curseforgeApiKey", default)]
     curseforge_api_key: Option<String>,
-    #[serde(rename = "purgeExternal", default)]
-    purge_external: Option<bool>,
 }
 
 /// Сохраняет настройки. Сейчас — токен Telegram-бота: пишем его в таблицу
@@ -1404,23 +1402,8 @@ async fn update_settings(
         }
     }
 
-    // Режим «непослушных игроков»: `false` удаляем ключ, `true` пишем «1»
-    // (external_mod_policy в store читает ровно это значение).
-    if let Some(enabled) = req.purge_external {
-        if enabled {
-            state
-                .store
-                .set_setting(store::server_telemetry::SETTING_EXTERNAL_PURGE, "1")
-                .await
-                .map_err(internal)?;
-        } else {
-            state
-                .store
-                .delete_setting(store::server_telemetry::SETTING_EXTERNAL_PURGE)
-                .await
-                .map_err(internal)?;
-        }
-    }
+    // Режим «непослушных игроков» теперь per-player (external_purge_players,
+    // управление во ExternalModsView) — глобальный тумблер в настройках убран.
 
     for (value, key) in [
         (req.backup_endpoint, SETTING_BACKUP_ENDPOINT),
@@ -6368,6 +6351,62 @@ async fn remove_external_mod_block_rule(
     state
         .store
         .remove_external_mod_block_rule(id)
+        .await
+        .map_err(map_store)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ───────────────── Индивидуальный запрет сторонних файлов ─────────────────
+
+async fn list_external_purge_players(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers).await?;
+    Ok(Json(serde_json::json!({
+        "players": state.store.list_external_purge_players().await.map_err(map_store)?,
+    })))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct AddExternalPurgePlayerRequest {
+    username: String,
+}
+
+/// Добавляет игрока в список запрета по нику: резолвим uuid через accounts,
+/// сохраняем и ник (для отображения в админке).
+async fn add_external_purge_player(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<AddExternalPurgePlayerRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&state, &headers).await?;
+    let username = req.username.trim();
+    let account = state
+        .store
+        .find_by_name(username)
+        .await
+        .filter(|a| !a.username.is_empty())
+        .ok_or_else(|| {
+            ApiError::new(StatusCode::NOT_FOUND, format!("Игрок «{username}» не найден"))
+        })?;
+    state
+        .store
+        .add_external_purge_player(&account.uuid, &account.username)
+        .await
+        .map_err(map_store)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_external_purge_player(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(uuid): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&state, &headers).await?;
+    state
+        .store
+        .remove_external_purge_player(&uuid)
         .await
         .map_err(map_store)?;
     Ok(StatusCode::NO_CONTENT)

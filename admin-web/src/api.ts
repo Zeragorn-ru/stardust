@@ -14,6 +14,7 @@ import type {
   BuildRun,
   CreateBuildInput,
   DepsCheckResult,
+  ExternalPurgePlayer,
   Gradient,
   Guide,
   InstallModRequest,
@@ -525,6 +526,15 @@ export const api = {
   removeExternalModBlockRule(id: number): Promise<void> {
     return request("DELETE", `/api/server/external-mod-block-rules/${id}`);
   },
+  listExternalPurgePlayers(): Promise<{ players: ExternalPurgePlayer[] }> {
+    return request("GET", "/api/server/external-purge-players");
+  },
+  addExternalPurgePlayer(input: { username: string }): Promise<void> {
+    return request("POST", "/api/server/external-purge-players", input);
+  },
+  removeExternalPurgePlayer(uuid: string): Promise<void> {
+    return request("DELETE", `/api/server/external-purge-players/${uuid}`);
+  },
   listExternalModFiles(): Promise<{ files: ExternalModFile[] }> {
     return request("GET", "/api/server/external-files");
   },
@@ -642,7 +652,6 @@ export const api = {
     crashAiModel?: string;
     crashAiApiKey?: string;
     curseforgeApiKey?: string;
-    purgeExternal?: boolean;
   }): Promise<Settings> {
     return request("PUT", "/api/settings", patch);
   },
