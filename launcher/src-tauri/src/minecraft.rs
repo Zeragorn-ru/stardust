@@ -61,9 +61,10 @@ pub struct LaunchOptions {
     pub skip_build_check: bool,
     pub profile: PlayerProfile,
     pub access_token: String,
-    /// Индивидуальный запрет сторонних файлов (per-player, из
-    /// auth-server /api/external-policy): при запуске удаляется всё чужое.
-    pub purge_external: bool,
+    /// Политика сторонних файлов из auth-server /api/external-policy:
+    /// общий allowlist/block rules и per-player запрет. Единственный
+    /// источник правды для очистки и блокировки на клиенте.
+    pub external_policy: crate::backend::ExternalPolicy,
 }
 pub async fn launch(
     app: AppHandle,
@@ -88,7 +89,7 @@ pub async fn launch(
         skip_build_check,
         profile,
         access_token,
-        purge_external,
+        external_policy,
     } = options;
 
     // Cancel checkpoint: весь конвейер подготовки (манифест → Java → версии →
@@ -280,7 +281,7 @@ pub async fn launch(
     let mut scan_before_purge = None;
 
     if !skip_build_check {
-        let removed_blocked = remove_blocked_external_mods(&game_dir, manifest.as_ref());
+        let removed_blocked = remove_blocked_external_mods(&game_dir, &external_policy);
         if !removed_blocked.is_empty() {
             tracing::warn!(
                 "[mods] перед запуском удалены заблокированные внешние моды: {}",
@@ -288,10 +289,10 @@ pub async fn launch(
             );
         }
 
-        // Режим «непослушных игроков» (per-player флаг, приходит из
-        // LaunchOptions): чужие моды, ресурспаки и шейдеры сносятся до
-        // запуска JVM — играть с ними нельзя.
-        if purge_external {
+        // Режим «непослушных игроков» (per-player флаг из политики):
+        // чужие моды, ресурспаки и шейдеры сносятся до запуска JVM —
+        // играть с ними нельзя.
+        if external_policy.purge_external {
             scan_before_purge = Some(ExternalScan {
                 mods: scan_external_mods(&game_dir, manifest.as_ref()),
                 packs: scan_external_packs(&game_dir, &registry),
@@ -697,11 +698,8 @@ fn scan_external_mods(
 /// синхронизация manifest.
 fn remove_blocked_external_mods(
     game_dir: &Path,
-    manifest: Option<&protocol::Manifest>,
+    policy: &crate::backend::ExternalPolicy,
 ) -> Vec<String> {
-    let Some(policy) = manifest.and_then(|value| value.external_mod_policy.as_ref()) else {
-        return Vec::new();
-    };
     if policy.block_rules.is_empty() {
         return Vec::new();
     }
@@ -3174,6 +3172,31 @@ mod tests {
         assert!(!dir.join("resourcepacks/foreign.zip").exists());
         assert!(!dir.join("shaderpacks/foreign.zip").exists());
         assert_eq!(removed.len(), 4);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn blocked_external_mod_is_removed_before_launch() {
+        let dir = purge_temp_dir();
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        fs::write(dir.join("mods/blocked.jar"), b"cheat").unwrap();
+        fs::write(dir.join("mods/ok.jar"), b"ok").unwrap();
+        let sha = crate::sha256::compute_sha256_file(&dir.join("mods/blocked.jar")).unwrap();
+        let policy = crate::backend::ExternalPolicy {
+            block_rules: vec![protocol::ExternalModBlockRule {
+                id: 1,
+                sha256: Some(sha),
+                name_substring: None,
+                created_at: String::new(),
+            }],
+            ..Default::default()
+        };
+
+        let removed = remove_blocked_external_mods(&dir, &policy);
+
+        assert_eq!(removed, vec!["blocked.jar".to_string()]);
+        assert!(!dir.join("mods/blocked.jar").exists());
+        assert!(dir.join("mods/ok.jar").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

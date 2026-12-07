@@ -132,12 +132,21 @@ pub async fn fetch_manifest(
     }
 }
 
-/// Индивидуальная политика сторонних файлов игрока (запрос по его токену).
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+/// Политика сторонних файлов для лаунчера (запрос по токену игрока).
+/// Единый ответ auth-server: общие allowlist и block rules плюс
+/// индивидуальный запрет — клиент ничего не склеивает сам.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalPolicy {
     /// Удалять при запуске всё чужое (режим «непослушных игроков»).
+    #[serde(default)]
     pub purge_external: bool,
+    /// Разрешённые сторонние моды.
+    #[serde(default)]
+    pub allowlist: Vec<protocol::ExternalModAllowlistEntry>,
+    /// Правила блокировки сторонних модов и паков.
+    #[serde(default)]
+    pub block_rules: Vec<protocol::ExternalModBlockRule>,
 }
 
 /// Сколько живёт кеш политики. `purgeExternal` удаляет файлы игрока, поэтому
@@ -200,7 +209,7 @@ pub async fn fetch_external_policy(
             Ok(policy) => {
                 let cached = CachedExternalPolicy {
                     saved_at: unix_now(),
-                    policy,
+                    policy: policy.clone(),
                 };
                 if let Ok(bytes) = serde_json::to_vec(&cached) {
                     let _ = crate::fsutil::write_atomic(&cache_path, &bytes);
@@ -1187,9 +1196,21 @@ mod external_policy_cache_tests {
             saved_at,
             policy: ExternalPolicy {
                 purge_external: purge,
+                ..Default::default()
             },
         };
         std::fs::write(path, serde_json::to_vec(&cached).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn external_policy_deserializes_full_server_response() {
+        let policy: ExternalPolicy = serde_json::from_str(
+            r#"{"purgeExternal":true,"allowlist":[{"id":1,"modId":"sodium","jarName":"sodium.jar","sha256":"aa","createdAt":"2026-01-01"}],"blockRules":[{"id":2,"sha256":"bb","nameSubstring":null,"createdAt":"2026-01-01"}]}"#,
+        )
+        .unwrap();
+        assert!(policy.purge_external);
+        assert_eq!(policy.allowlist.len(), 1);
+        assert_eq!(policy.block_rules.len(), 1);
     }
 
     #[test]
