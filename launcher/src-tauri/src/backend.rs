@@ -132,25 +132,52 @@ pub async fn fetch_manifest(
     }
 }
 
-/// Индивидуальная политика сторонних файлов игрока (запрос по его токену).
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+/// Политика сторонних файлов для лаунчера (запрос по токену игрока).
+/// Полный ответ auth-server приоритетен; старый ответ без правил
+/// оставляет в силе общий блок-лист из манифеста.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalPolicy {
     /// Удалять при запуске всё чужое (режим «непослушных игроков»).
+    #[serde(default)]
     pub purge_external: bool,
+    /// Разрешённые сторонние моды.
+    #[serde(default)]
+    pub allowlist: Vec<protocol::ExternalModAllowlistEntry>,
+    /// `None` — сервер не прислал правила; пустой список — прислал.
+    pub block_rules: Option<Vec<protocol::ExternalModBlockRule>>,
 }
 
-/// Запрашивает per-player политику у auth-server'а. При сетевой ошибке
-/// отдаёт последнюю известную версию из кеша — как fetch_manifest: запрет
-/// должен действовать и офлайн, если он был включён при последней связи.
+/// Файл кеша политики — отдельный на аккаунт: иначе на одной машине игрок A
+/// унаследует запрет игрока B при сбое сети. UUID приходит с сервера, поэтому
+/// в имя попадают только безопасные символы.
+fn external_policy_cache_path(
+    data_dir: &std::path::Path,
+    account_uuid: &str,
+) -> std::path::PathBuf {
+    let key: String = account_uuid
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+        .collect();
+    let key = if key.is_empty() {
+        "unknown".to_string()
+    } else {
+        key
+    };
+    data_dir.join(format!("cached-external-policy-{key}.json"))
+}
+
+/// При сбое сети используем последний ответ для этого аккаунта.
 pub async fn fetch_external_policy(
     client: &reqwest::Client,
     token: &str,
     data_dir: &std::path::Path,
+    account_uuid: &str,
 ) -> ExternalPolicy {
-    let cache_path = data_dir.join("cached-external-policy.json");
+    let cache_path = external_policy_cache_path(data_dir, account_uuid);
     match client
         .get(format!("{}/api/external-policy", base_url()))
+        .timeout(std::time::Duration::from_secs(5))
         .bearer_auth(token)
         .send()
         .await
@@ -1107,5 +1134,71 @@ mod report_crash_error_tests {
         ] {
             assert!(!retryable(s), "{s} не должен ретраиться");
         }
+    }
+}
+
+#[cfg(test)]
+mod external_policy_cache_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn temp_dir() -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "stardust-policy-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn external_policy_deserializes_full_server_response() {
+        let policy: ExternalPolicy = serde_json::from_str(
+            r#"{"purgeExternal":true,"allowlist":[{"id":1,"modId":"sodium","jarName":"sodium.jar","sha256":"aa","createdAt":"2026-01-01"}],"blockRules":[{"id":2,"sha256":"bb","nameSubstring":null,"createdAt":"2026-01-01"}]}"#,
+        )
+        .unwrap();
+        assert!(policy.purge_external);
+        assert_eq!(policy.allowlist.len(), 1);
+        assert_eq!(policy.block_rules.as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn external_policy_cache_path_is_per_account_and_sanitized() {
+        let dir = Path::new("/data");
+        assert_eq!(
+            external_policy_cache_path(dir, "abc-123"),
+            dir.join("cached-external-policy-abc-123.json")
+        );
+        let evil = external_policy_cache_path(dir, "../../etc/passwd");
+        assert_eq!(
+            evil,
+            dir.join("cached-external-policy-etcpasswd.json")
+        );
+        assert!(!evil.to_string_lossy().contains(".."));
+    }
+
+    #[test]
+    fn cached_policy_preserves_rules_and_is_scoped_to_account() {
+        let dir = temp_dir();
+        let path = external_policy_cache_path(&dir, "account-a");
+        std::fs::write(&path, br#"{"purgeExternal":true,"blockRules":[]}"#).unwrap();
+        let policy = read_cached_policy(&path);
+        assert!(policy.purge_external);
+        assert!(policy.block_rules.unwrap().is_empty());
+        let other = read_cached_policy(&external_policy_cache_path(&dir, "account-b"));
+        assert!(!other.purge_external);
+        assert!(other.block_rules.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_response_does_not_override_manifest_rules() {
+        let policy: ExternalPolicy = serde_json::from_str(r#"{"purgeExternal":true}"#).unwrap();
+        assert!(policy.purge_external);
+        assert!(policy.block_rules.is_none());
     }
 }

@@ -795,12 +795,15 @@ async fn account_me(
     }))
 }
 
-/// Индивидуальная политика сторонних файлов для лаунчера: запрашивается
-/// по токену игрока перед запуском игры. Блок-лист общий и приходит
-/// в манифесте; здесь — только per-player запрет («непослушные игроки»).
+/// Полная политика сторонних файлов для лаунчера: общий allowlist и
+/// block rules плюс per-player запрет («непослушные игроки»). Запрашивается
+/// по сессии игрока, чтобы сервер сам решил, что применить, а клиент не
+/// склеивал ответы из разных источников.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExternalPolicyResponse {
+    allowlist: Vec<protocol::ExternalModAllowlistEntry>,
+    block_rules: Vec<protocol::ExternalModBlockRule>,
     purge_external: bool,
 }
 
@@ -809,12 +812,21 @@ async fn external_policy(
     headers: HeaderMap,
 ) -> Result<Json<ExternalPolicyResponse>, ApiError> {
     let account = current_account(&state, &headers).await?;
+    let policy = state
+        .store
+        .external_mod_policy()
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let purge_external = state
         .store
         .external_purge_for(&account.uuid)
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(ExternalPolicyResponse { purge_external }))
+    Ok(Json(ExternalPolicyResponse {
+        allowlist: policy.allowlist,
+        block_rules: policy.block_rules,
+        purge_external,
+    }))
 }
 
 /// Смена ника владельца сессии.
@@ -2827,6 +2839,29 @@ mod tests {
         assert_eq!(
             first_signal_line(report).as_deref(),
             Some("java.lang.IllegalStateException: bad state")
+        );
+    }
+}
+
+#[cfg(test)]
+mod external_policy_tests {
+    use super::*;
+
+    #[test]
+    fn external_policy_response_keeps_single_camel_case_shape() {
+        let response = ExternalPolicyResponse {
+            allowlist: Vec::new(),
+            block_rules: Vec::new(),
+            purge_external: true,
+        };
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "allowlist": [],
+                "blockRules": [],
+                "purgeExternal": true
+            })
         );
     }
 }
