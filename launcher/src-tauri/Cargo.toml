@@ -17,6 +17,7 @@ serde_json = "1"
 base64 = "0.22"
 sha1 = "0.10"
 open = "5"
+uuid = { workspace = true }
 protocol = { path = "../../crates/protocol" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "socks", "system-proxy"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }

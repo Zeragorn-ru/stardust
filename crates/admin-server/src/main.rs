@@ -78,7 +78,7 @@ const DEFAULT_AUTHLIB_INJECTOR_METADATA_URL: &str =
     "https://github.com/Zeragorn-ru/stardust/releases/download/authlib-injector-stable/authlib-injector.json";
 
 /// Как часто перепроверять последнюю версию injector.
-const INJECTOR_TTL: Duration = Duration::from_secs(6 * 60 * 60); // 6 часов
+const INJECTOR_TTL: Duration = Duration::from_secs(60);
 
 type Shared = Arc<AppState>;
 
@@ -133,9 +133,9 @@ struct AppState {
 
 /// Закэшированный authlib-injector.jar с временем загрузки.
 struct InjectorCache {
-    bytes: Vec<u8>,
+    bytes: axum::body::Bytes,
     version: String,
-    sha256: Option<String>,
+    sha256: String,
     fetched: Instant,
 }
 
@@ -7537,142 +7537,114 @@ async fn deps_check(
 /// Если старый deployment ещё не публикует JSON, используются значения из
 /// переменных окружения, поэтому существующий `/authlib-injector.jar` остаётся
 /// совместимым.
-async fn resolve_injector_metadata(state: &AppState) -> Result<InjectorMetadata, String> {
+async fn resolve_injector_metadata(state: &AppState) -> InjectorMetadata {
     let fallback = || InjectorMetadata {
-        version: state.injector_version.clone(),
+        version: state.injector_version.trim().to_string(),
         sha256: state.injector_sha256.clone(),
         download_url: None,
     };
-    let remote = match state.http.get(&state.injector_metadata_url).send().await {
+    let remote = match state.http.get(&state.injector_metadata_url)
+        .timeout(Duration::from_secs(5)).send().await
+    {
         Ok(response) if response.status().is_success() => response,
-        Ok(_) | Err(_) => return Ok(fallback()),
+        _ => return fallback(),
     };
-    let mut metadata = match remote.json::<InjectorMetadata>().await {
-        Ok(metadata) => metadata,
-        Err(_) => return Ok(fallback()),
-    };
-    if metadata.version.trim().is_empty() {
-        return Ok(fallback());
+    match remote.json::<InjectorMetadata>().await {
+        Ok(mut metadata) if !metadata.version.trim().is_empty()
+            && metadata.sha256.as_deref().is_some_and(valid_injector_sha256) => {
+            metadata.version = metadata.version.trim().to_string();
+            metadata
+        }
+        _ => fallback(),
     }
-    metadata.sha256 = metadata
-        .sha256
-        .map(|value| value.trim().to_ascii_lowercase())
-        .filter(|value| !value.is_empty());
-    metadata.download_url = None;
-    Ok(metadata)
 }
 
-/// `GET /authlib-injector/latest.json` — версия и checksum последнего injector.
+fn valid_injector_sha256(value: &str) -> bool {
+    let value = value.trim();
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Метаданные и байты публикуются из одного проверенного снимка. При сбое
+/// обновления прежний снимок остаётся доступен целиком.
+async fn refresh_injector(state: &AppState) -> Result<(), ApiError> {
+    let mut guard = state.injector.lock().await;
+    if guard.as_ref().is_some_and(|cached| cached.fetched.elapsed() < INJECTOR_TTL) {
+        return Ok(());
+    }
+    let metadata = resolve_injector_metadata(state).await;
+    let result = match metadata.sha256.as_deref().filter(|value| valid_injector_sha256(value)) {
+        Some(pin) if !metadata.version.is_empty() => {
+            let pin = pin.trim().to_ascii_lowercase();
+            if let Some(cached) = guard.as_mut().filter(|cached| cached.sha256 == pin) {
+                cached.version = metadata.version;
+                cached.fetched = Instant::now();
+                return Ok(());
+            }
+            fetch_injector(&state.http, &state.injector_url, &pin).await.map(|bytes| InjectorCache {
+                bytes,
+                version: metadata.version,
+                sha256: pin,
+                fetched: Instant::now(),
+            })
+        }
+        _ => Err("Метаданные authlib-injector не содержат version и действительный SHA-256".into()),
+    };
+    match result {
+        Ok(cache) => *guard = Some(cache),
+        Err(e) if guard.is_some() => {
+            tracing::warn!("обновление authlib-injector не удалось, сохраняю проверенный кеш: {e}");
+            if let Some(cached) = guard.as_mut() {
+                cached.fetched = Instant::now();
+            }
+        }
+        Err(e) => return Err(ApiError::new(StatusCode::BAD_GATEWAY, e)),
+    }
+    Ok(())
+}
+
 async fn authlib_injector_metadata(
     State(state): State<Shared>,
-) -> Result<Json<InjectorMetadata>, ApiError> {
-    let mut metadata = resolve_injector_metadata(&state)
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?;
-    metadata.download_url = Some("/authlib-injector.jar".into());
-    Ok(Json(metadata))
+) -> Result<impl IntoResponse, ApiError> {
+    refresh_injector(&state).await?;
+    let guard = state.injector.lock().await;
+    let cached = guard.as_ref().expect("кеш инжектора должен быть заполнен");
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(InjectorMetadata {
+        version: cached.version.clone(),
+        sha256: Some(cached.sha256.clone()),
+        download_url: Some(format!("/authlib-injector.jar?sha256={}", cached.sha256)),
+    })))
 }
 
-/// `GET /authlib-injector.jar` — отдаёт последнюю StarDust-сборку.
-///
-/// Публичный endpoint сохраняется для старых лаунчеров и админки. Кэш
-/// инвалидируется при смене версии или checksum в release metadata.
-async fn authlib_injector(State(state): State<Shared>) -> Result<Response, ApiError> {
-    let metadata = resolve_injector_metadata(&state)
-        .await
-        .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e))?;
-    // Jar исполняется клиентами как -javaagent. Без sha256 в метаданных
-    // раздавать его нельзя: подмена upstream-релиза осталась бы незамеченной.
-    // Отдаём только ранее закешированный (проверенный) вариант.
-    if metadata.sha256.is_none() && state.injector_sha256.is_none() {
-        let guard = state.injector.lock().await;
-        if let Some(cached) = guard.as_ref() {
-            tracing::warn!(
-                "метаданные authlib-injector без sha256: отдаю только закешированный jar"
-            );
-            let bytes = cached.bytes.clone();
-            let version = cached.version.clone();
-            return Ok((
-                StatusCode::OK,
-                [
-                    (header::CONTENT_TYPE, "application/java-archive"),
-                    (header::CACHE_CONTROL, "public, max-age=3600"),
-                    (
-                        header::HeaderName::from_static("x-authlib-injector-version"),
-                        version.as_str(),
-                    ),
-                    (
-                        header::CONTENT_DISPOSITION,
-                        "attachment; filename=\"authlib-injector.jar\"",
-                    ),
-                ],
-                bytes,
-            )
-                .into_response());
-        }
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "Метаданные authlib-injector не содержат sha256: отдача неверифицируемого jar запрещена. Задайте AUTHLIB_INJECTOR_SHA256.",
-        ));
+#[derive(Deserialize)]
+struct InjectorQuery {
+    sha256: Option<String>,
+}
+
+async fn authlib_injector(
+    State(state): State<Shared>,
+    Query(query): Query<InjectorQuery>,
+) -> Result<Response, ApiError> {
+    // Запрос по хешу обслуживаем сразу, если нужный снимок ещё на месте.
+    if query.sha256.is_none() || !state.injector.lock().await.as_ref()
+        .is_some_and(|cached| query.sha256.as_deref() == Some(cached.sha256.as_str()))
+    {
+        refresh_injector(&state).await?;
     }
-    let mut guard = state.injector.lock().await;
-
-    let fresh = guard
-        .as_ref()
-        .map(|c| {
-            c.fetched.elapsed() < INJECTOR_TTL
-                && c.version == metadata.version
-                && c.sha256 == metadata.sha256
-        })
-        .unwrap_or(false);
-
-    if !fresh {
-        let pin = metadata
-            .sha256
-            .clone()
-            .or_else(|| state.injector_sha256.clone());
-        match fetch_injector(&state.http, &state.injector_url, pin.as_deref()).await {
-            Ok(bytes) => {
-                *guard = Some(InjectorCache {
-                    bytes,
-                    version: metadata.version.clone(),
-                    sha256: metadata.sha256.clone(),
-                    fetched: Instant::now(),
-                });
-            }
-            Err(e) => {
-                if guard.is_none() {
-                    return Err(ApiError::new(
-                        StatusCode::BAD_GATEWAY,
-                        format!("Не удалось получить authlib-injector: {e}"),
-                    ));
-                }
-                tracing::warn!("обновление authlib-injector не удалось, отдаю кэш: {e}");
-            }
-        }
+    let guard = state.injector.lock().await;
+    let cached = guard.as_ref().expect("кеш инжектора должен быть заполнен");
+    if query.sha256.as_ref().is_some_and(|hash| hash != &cached.sha256) {
+        return Err(ApiError::new(StatusCode::PRECONDITION_FAILED, "Версия authlib-injector изменилась"));
     }
-
-    let cached = guard.as_ref().expect("кэш инжектора должен быть заполнен");
-    let bytes = cached.bytes.clone();
-    let version = cached.version.clone();
-
     Ok((
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "application/java-archive"),
-            (header::CACHE_CONTROL, "public, max-age=3600"),
-            (
-                header::HeaderName::from_static("x-authlib-injector-version"),
-                version.as_str(),
-            ),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"authlib-injector.jar\"",
-            ),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static("x-authlib-injector-version"), cached.version.as_str()),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"authlib-injector.jar\""),
         ],
-        bytes,
-    )
-        .into_response())
+        cached.bytes.clone(),
+    ).into_response())
 }
 
 /// Скачивает StarDust authlib-injector и сверяет SHA-256. Апстрим намеренно
@@ -7680,10 +7652,11 @@ async fn authlib_injector(State(state): State<Shared>) -> Result<Response, ApiEr
 async fn fetch_injector(
     http: &reqwest::Client,
     url: &str,
-    expected_sha256: Option<&str>,
-) -> Result<Vec<u8>, String> {
+    expected_sha256: &str,
+) -> Result<axum::body::Bytes, String> {
     let bytes = http
         .get(url)
+        .timeout(Duration::from_secs(30))
         .send()
         .await
         .map_err(|e| format!("загрузка StarDust authlib-injector: {e}"))?
@@ -7691,16 +7664,10 @@ async fn fetch_injector(
         .map_err(|e| format!("StarDust authlib-injector: {e}"))?
         .bytes()
         .await
-        .map_err(|e| format!("чтение authlib-injector: {e}"))?
-        .to_vec();
-
-    if let Some(expected) = expected_sha256 {
-        let actual = sha256_hex(&bytes);
-        if actual != expected.trim().to_ascii_lowercase() {
-            return Err(format!(
-                "sha256 authlib-injector не совпадает (ожидали {expected}, получили {actual})"
-            ));
-        }
+        .map_err(|e| format!("чтение authlib-injector: {e}"))?;
+    let actual = sha256_hex(&bytes);
+    if actual != expected_sha256 {
+        return Err(format!("SHA-256 authlib-injector: ожидался {expected_sha256}, получен {actual}"));
     }
     Ok(bytes)
 }

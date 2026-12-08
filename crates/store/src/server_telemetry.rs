@@ -473,6 +473,44 @@ impl Store {
         Ok(id)
     }
 
+    /// Возвращает ID записи и признак первой доставки. Уникальный индекс
+    /// защищает и от одновременных повторов одного отчёта.
+    pub async fn record_client_crash(
+        &self,
+        username: &str,
+        account_uuid: &str,
+        summary: &str,
+        details: serde_json::Value,
+        submission_id: Option<&str>,
+    ) -> Result<(i64, bool), StoreError> {
+        let inserted = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO server_logs (event_type, username, account_uuid, summary, details, crash_submission_id)
+             VALUES ('client_crash', $1, $2, $3, $4, $5)
+             ON CONFLICT (account_uuid, crash_submission_id) WHERE crash_submission_id IS NOT NULL
+             DO NOTHING RETURNING id",
+        )
+        .bind(username)
+        .bind(account_uuid)
+        .bind(summary)
+        .bind(details)
+        .bind(submission_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(id) = inserted {
+            return Ok((id, true));
+        }
+        // Отдельный запрос видит строку, которую параллельный INSERT мог
+        // зафиксировать уже после начала нашего запроса.
+        let id = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM server_logs WHERE account_uuid = $1 AND crash_submission_id = $2",
+        )
+        .bind(account_uuid)
+        .bind(submission_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((id, false))
+    }
+
     pub async fn server_log_summaries_since(
         &self,
         since: OffsetDateTime,

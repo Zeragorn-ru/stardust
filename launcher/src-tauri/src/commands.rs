@@ -1212,10 +1212,9 @@ struct PendingCrash {
     profile_id: String,
     #[serde(default)]
     attempts: u32,
-    /// Сервер уже принял отчёт (ответ 2xx), но запись об этом могла не дойти
-    /// до файла из-за падения посреди drain. Повторять такой отчёт нельзя —
-    /// иначе в истории и в уведомлениях появляется дубль; при следующем
-    /// заходе он просто выбрасывается.
+    // Совместимость с уже сохранённой очередью.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    submission_id: Option<uuid::Uuid>,
     #[serde(default)]
     delivered: bool,
     request: backend::ReportCrashRequest,
@@ -1287,6 +1286,9 @@ fn shrink_crash_request(mut req: backend::ReportCrashRequest) -> backend::Report
     if let Some(text) = req.jvm_log.take() {
         req.jvm_log = Some(trim_to_json_bytes(text, side_budget));
     }
+    if let Some(text) = req.gc_log.take() {
+        req.gc_log = Some(trim_to_json_bytes(text, side_budget));
+    }
     if let Some(text) = req.crash_report.take() {
         req.crash_report = Some(trim_to_json_bytes(text, report_budget));
     }
@@ -1301,6 +1303,7 @@ fn shrink_crash_request(mut req: backend::ReportCrashRequest) -> backend::Report
     req.debug_log = None;
     req.launcher_log = None;
     req.jvm_log = None;
+    req.gc_log = None;
     while serialized_len(&req) > budget && !req.log.is_empty() {
         // Сначала длина, потом take: в одном выражении take обнулял строку
         // до вычисления len/2, и лог схлопывался в первые 4 символа.
@@ -1342,8 +1345,8 @@ fn read_pending_crashes(path: &std::path::Path) -> Vec<PendingCrash> {
 }
 
 /// Заменяет файл очереди атомарно (tmp + rename).
-fn write_pending_crashes(path: &std::path::Path, pending: &[PendingCrash]) {
-    let bytes = serde_json::to_vec(pending).unwrap_or_default();
+fn write_pending_crashes(path: &std::path::Path, pending: &[PendingCrash]) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(pending)?;
     let tmp = path.with_extension("json.tmp");
     // В отчётах — логи и окружение машины: 0600, как у файла токена.
     #[cfg(unix)]
@@ -1359,58 +1362,71 @@ fn write_pending_crashes(path: &std::path::Path, pending: &[PendingCrash]) {
                 use std::io::Write;
                 file.write_all(&bytes)
             })
-            .is_ok()
+
     };
     #[cfg(not(unix))]
-    let written = std::fs::write(&tmp, &bytes).is_ok();
-    if written {
-        #[cfg(unix)]
-        {
-            // mode() действует только на создание: файл, оставшийся с 0644,
-            // не сузился бы.
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-        }
-        let _ = std::fs::rename(&tmp, path);
+    let written = std::fs::write(&tmp, &bytes);
+    written?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
     }
+    std::fs::rename(&tmp, path)
 }
 
-/// Файл — единственный источник правды: drain ничего не вынимает из него
-/// заранее. Иначе закрытие или падение лаунчера посреди отправки теряло бы
-/// всю очередь (вынутое живёт только в памяти).
 fn save_pending_crash(
     data_dir: &std::path::Path,
     profile_id: &str,
+    id: uuid::Uuid,
     req: backend::ReportCrashRequest,
-) {
+) -> std::io::Result<()> {
     let path = pending_crashes_path(data_dir);
     let _guard = pending_crashes_lock().lock().unwrap_or_else(|e| e.into_inner());
     let mut pending = read_pending_crashes(&path);
+    pending.retain(|p| !p.delivered);
     pending.push(PendingCrash {
         profile_id: profile_id.to_string(),
         attempts: 0,
+        submission_id: Some(id),
         delivered: false,
-        request: shrink_crash_request(req),
+        request: req,
     });
-    // Старые записи отбрасываем: очередь — страховка от единичного сбоя,
-    // а не архив.
-    if pending.len() > MAX_PENDING_CRASHES {
-        let extra = pending.len() - MAX_PENDING_CRASHES;
-        pending.drain(..extra);
-    }
-    write_pending_crashes(&path, &pending);
+    let extra = pending.len().saturating_sub(MAX_PENDING_CRASHES);
+    pending.drain(..extra);
+    write_pending_crashes(&path, &pending)
 }
 
-/// Сливает неудавшиеся записи с появившимися за время отправки. Неудавшиеся
-/// старше, поэтому при переполнении выбрасываем их (с начала), а не свежие.
-fn merge_pending(failed: Vec<PendingCrash>, saved_while_sending: Vec<PendingCrash>) -> Vec<PendingCrash> {
-    let mut merged = failed;
-    merged.extend(saved_while_sending);
-    if merged.len() > MAX_PENDING_CRASHES {
-        let extra = merged.len() - MAX_PENDING_CRASHES;
-        merged.drain(..extra);
+/// Обновляет только отправленную запись, не затирая новые отчёты.
+fn finish_pending_crash(path: &std::path::Path, id: uuid::Uuid, retry: bool) {
+    let _guard = pending_crashes_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = read_pending_crashes(path);
+    let Some(index) = pending.iter().position(|p| p.submission_id == Some(id)) else {
+        return;
+    };
+    if retry {
+        pending[index].attempts += 1;
     }
-    merged
+    if !retry || pending[index].attempts >= MAX_CRASH_ATTEMPTS {
+        pending.remove(index);
+    }
+    if let Err(e) = write_pending_crashes(path, &pending) {
+        tracing::warn!("[crash] не удалось обновить очередь: {e}");
+    }
+}
+
+fn prepare_pending_crashes(path: &std::path::Path) -> std::io::Result<Vec<PendingCrash>> {
+    let _guard = pending_crashes_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut pending = read_pending_crashes(path);
+    if pending.iter().any(|p| p.delivered || p.submission_id.is_none()) {
+        pending.retain(|p| !p.delivered);
+        for item in &mut pending {
+            item.submission_id.get_or_insert_with(uuid::Uuid::new_v4);
+        }
+        // Старые записи получают постоянный ID до первого запроса.
+        write_pending_crashes(path, &pending)?;
+    }
+    Ok(pending)
 }
 
 /// Не даёт двум drain идти одновременно: их «остатки» перезаписывали друг
@@ -1461,63 +1477,37 @@ async fn drain_pending_crashes(
         return;
     };
     let path = pending_crashes_path(data_dir);
-    // Берём не больше пачки. Остальное остаётся в файле и доедет позже.
-    let to_send: Vec<PendingCrash> = {
-        let _guard = pending_crashes_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let all = read_pending_crashes(&path);
-        // Доставленные (сервер ответил 2xx, но файл не успели обновить)
-        // повторять нельзя — они уже в истории.
-        let mut waiting: Vec<PendingCrash> = all.into_iter().filter(|p| !p.delivered).collect();
-        let take = waiting.len().min(PENDING_CRASH_BATCH);
-        let batch = waiting.drain(..take).collect();
-        write_pending_crashes(&path, &waiting);
-        batch
+    let pending = match prepare_pending_crashes(&path) {
+        Ok(pending) => pending,
+        Err(e) => {
+            tracing::warn!("[crash] не удалось подготовить очередь: {e}");
+            return;
+        }
     };
-    if to_send.is_empty() {
-        return;
-    }
-    tracing::info!("[crash] повтор отправки {} отчётов из очереди", to_send.len());
-    let mut remaining = Vec::new();
-    for mut item in to_send {
-        // Нет токена этого профиля — либо игрок ещё не входил, либо сейчас
-        // вошёл под другим. Это не попытка отправки: ждём своего владельца,
-        // не сжигая лимит (иначе очередь вычищает чужие отчёты за пять
-        // входов подряд под другим аккаунтом).
-        let Some(token) = load_session_token(app, &item.profile_id) else {
-            remaining.push(item);
-            continue;
-        };
-        match backend::report_crash(http, &token, &item.request).await {
+    for (item, token) in pending.into_iter().filter_map(|item| {
+        // Отчёты без токена своего владельца не занимают место в пачке.
+        let token = load_session_token(app, &item.profile_id)?;
+        Some((item, token))
+    }).take(PENDING_CRASH_BATCH) {
+        let Some(id) = item.submission_id else { continue };
+        let retry = match backend::report_crash(http, &token, &item.request, id).await {
             Ok(resp) => {
                 if let Some(resp) = resp.filter(|r| r.ai_enabled) {
                     spawn_crash_ai_poll(app, http, &token, resp.report_id);
                 }
-                // Записываем факт доставки: если процесс упадёт до сохранения
-                // файла, следующий drain не отправит дубль.
-                item.delivered = true;
-                remaining.push(item);
+                false
             }
             Err(backend::ReportCrashError::Permanent(e)) => {
-                // Повтор не поможет: тело или права отвергнуты навсегда.
                 tracing::error!("[crash] отчёт из очереди отвергнут: {e}");
+                false
             }
             Err(backend::ReportCrashError::Retryable(e)) => {
                 tracing::warn!("[crash] повтор отчёта не удался: {e}");
-                item.attempts += 1;
-                if item.attempts < MAX_CRASH_ATTEMPTS {
-                    remaining.push(item);
-                } else {
-                    tracing::warn!("[crash] отчёт отброшен: слишком много попыток");
-                }
+                true
             }
-        }
+        };
+        finish_pending_crash(&path, id, retry);
     }
-    if remaining.is_empty() {
-        return;
-    }
-    let _guard = pending_crashes_lock().lock().unwrap_or_else(|e| e.into_inner());
-    let merged = merge_pending(remaining, read_pending_crashes(&path));
-    write_pending_crashes(&path, &merged);
 }
 
 /// Запускает drain в фоне — из мест, где нельзя блокировать вход.
@@ -2908,7 +2898,7 @@ fn read_file_tail(path: &std::path::Path, max_bytes: usize) -> Result<String, St
     file.seek(SeekFrom::Start(start))
         .map_err(|e| format!("не удалось прочитать файл: {e}"))?;
     let mut buf = Vec::new();
-    file.read_to_end(&mut buf)
+    file.take(cap as u64).read_to_end(&mut buf)
         .map_err(|e| format!("не удалось прочитать файл: {e}"))?;
     if start > 0 {
         // Обрезали начало посередине строки — пропускаем первую неполную строку.
@@ -3153,7 +3143,7 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
 
     // Единая политика сторонних файлов: общий allowlist/block rules и
     // per-player запрет приходят одним ответом auth-server по токену
-    // (фоллбэк — суточный кеш на аккаунт). В админском режиме (проверка
+    // (фоллбэк — последний известный кеш на аккаунт). В админском режиме (проверка
     // сборки пропущена) политика не применяется, как и раньше.
     let external_policy = if settings.skip_build_check {
         backend::ExternalPolicy::default()
@@ -3340,6 +3330,7 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                     collect_crash_environment(&app_handle, launched_manifest.as_ref());
                 let mods = collect_mod_names(&game_dir);
                 let jvm_log = collect_jvm_log(&game_dir, session_start);
+                let gc_log = collect_gc_log(&game_dir, session_start);
                 // Контекст сборки/выборов для AI: версия лаунчера, SHA-1
                 // манифеста и выборы игрока. Ошибки не мешают отправке репорта.
                 let launcher_version = Some(env!("CARGO_PKG_VERSION").to_string());
@@ -3357,34 +3348,32 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                     environment: Some(environment),
                     mods,
                     jvm_log,
+                    gc_log,
                     launcher_version,
                     manifest_sha,
                     player_choices,
                 };
-                match backend::report_crash(&http, &token, &crash_req).await {
-                    Ok(Some(resp)) if resp.ai_enabled => {
-                        // AI-разбор запущен на сервере. Опрашиваем вердикт
-                        // отдельной задачей, чтобы не задерживать запись
-                        // сессии, и по готовности шлём событие в UI — игрок
-                        // увидит причину и что делать прямо на экране.
-                        spawn_crash_ai_poll(&app_handle, &http, &token, resp.report_id);
-                    }
-                    Ok(_) => {}
-                    Err(err) => {
-                        match err {
-                            // Сессию отозвали сменой пароля, сеть пропала,
-                            // сервер лежит — не теряем отчёт, отправим позже.
-                            backend::ReportCrashError::Retryable(e) => {
-                                tracing::warn!(
-                                    "[crash] отчёт не отправлен: {e}, сохраняем в очередь"
-                                );
-                                save_pending_crash(&data_dir2, &profile_id, crash_req);
+                let slot = DrainSlot::acquire();
+                let crash_req = shrink_crash_request(crash_req);
+                let id = uuid::Uuid::new_v4();
+                let path = pending_crashes_path(&data_dir2);
+                if let Err(e) = save_pending_crash(&data_dir2, &profile_id, id, crash_req.clone()) {
+                    tracing::warn!("[crash] не удалось сохранить отчёт до отправки: {e}");
+                }
+                if let Some(_slot) = slot {
+                    match backend::report_crash(&http, &token, &crash_req, id).await {
+                        Ok(resp) => {
+                            finish_pending_crash(&path, id, false);
+                            if let Some(resp) = resp.filter(|r| r.ai_enabled) {
+                                spawn_crash_ai_poll(&app_handle, &http, &token, resp.report_id);
                             }
-                            // Сервер отверг запрос по существу — повтор
-                            // ничего не изменит, только забьёт очередь.
-                            backend::ReportCrashError::Permanent(e) => {
-                                tracing::error!("[crash] отчёт отвергнут: {e}");
-                            }
+                        }
+                        Err(backend::ReportCrashError::Retryable(e)) => {
+                            tracing::warn!("[crash] отчёт не отправлен, повторим позже: {e}");
+                        }
+                        Err(backend::ReportCrashError::Permanent(e)) => {
+                            finish_pending_crash(&path, id, false);
+                            tracing::error!("[crash] отчёт отвергнут: {e}");
                         }
                     }
                 }
@@ -3468,6 +3457,16 @@ fn collect_mod_names(game_dir: &std::path::Path) -> Option<Vec<String>> {
     }
     names.sort();
     Some(names)
+}
+
+/// Только текущий файл: архивы ротации могут относиться к другим запускам.
+fn collect_gc_log(game_dir: &std::path::Path, session_start: std::time::SystemTime) -> Option<String> {
+    let path = game_dir.join(crate::minecraft::GC_LOG_FILE);
+    let metadata = std::fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() || metadata.modified().ok()? < session_start {
+        return None;
+    }
+    read_file_tail(&path, 200_000).ok().filter(|text| !text.trim().is_empty())
 }
 
 /// Свежий JVM-лог нативного краша (hs_err_pid*.log в каталоге игры или
@@ -4558,11 +4557,12 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
             environment: None,
             mods: Some(vec!["fabric-api".into()]),
             jvm_log: None,
+            gc_log: None,
             launcher_version: None,
             manifest_sha: None,
             player_choices: None,
         };
-        save_pending_crash(&dir, "profile-1", req);
+        save_pending_crash(&dir, "profile-1", uuid::Uuid::new_v4(), req).unwrap();
         let raw = std::fs::read(pending_crashes_path(&dir)).unwrap();
         let restored: Vec<PendingCrash> = serde_json::from_slice(&raw).unwrap();
         assert_eq!(restored.len(), 1);
@@ -4579,6 +4579,7 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
             save_pending_crash(
                 &dir,
                 "profile-1",
+                uuid::Uuid::new_v4(),
                 backend::ReportCrashRequest {
                     exit_code: None,
                     log: format!("crash {i}"),
@@ -4589,11 +4590,12 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
                     environment: None,
                     mods: None,
                     jvm_log: None,
+                    gc_log: None,
                     launcher_version: None,
                     manifest_sha: None,
                     player_choices: None,
                 },
-            );
+            ).unwrap();
         }
         let raw = std::fs::read(pending_crashes_path(&dir)).unwrap();
         let stored: Vec<PendingCrash> = serde_json::from_slice(&raw).unwrap();
@@ -4621,6 +4623,7 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
             environment: Some(serde_json::json!({ "os": "test" })),
             mods: Some((0..200).map(|i| format!("mod-{i}.jar")).collect()),
             jvm_log: Some(line.repeat(120_000)),
+            gc_log: Some(line.repeat(120_000)),
             launcher_version: None,
             manifest_sha: None,
             player_choices: None,
@@ -4649,6 +4652,7 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
             environment: None,
             mods: None,
             jvm_log: None,
+            gc_log: None,
             launcher_version: None,
             manifest_sha: None,
             player_choices: None,
@@ -4670,52 +4674,63 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
             environment: None,
             mods: None,
             jvm_log: None,
+            gc_log: None,
             launcher_version: None,
             manifest_sha: None,
             player_choices: None,
         }
     }
 
-    fn pending(tag: &str) -> PendingCrash {
-        PendingCrash {
+    #[test]
+    fn crash_gc_log_reads_only_fresh_tail() {
+        let dir = temp_game_dir("gc-log");
+        let path = dir.join(crate::minecraft::GC_LOG_FILE);
+        let session_start = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+        std::fs::write(&path, format!("старый заголовок\n{}последняя пауза\n", "gc\n".repeat(100_000))).unwrap();
+        let log = collect_gc_log(&dir, session_start).unwrap();
+        assert!(log.len() <= 200_000);
+        assert!(!log.contains("старый заголовок"));
+        assert!(log.ends_with("последняя пауза\n"));
+        let later = std::fs::metadata(&path).unwrap().modified().unwrap() + std::time::Duration::from_secs(1);
+        assert!(collect_gc_log(&dir, later).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pending_crash_is_kept_until_ack_and_does_not_overwrite_new_reports() {
+        let dir = temp_game_dir("pending-ack");
+        let path = pending_crashes_path(&dir);
+        let id = uuid::Uuid::new_v4();
+        let fresh = uuid::Uuid::new_v4();
+        save_pending_crash(&dir, "p", id, crash_req("old")).unwrap();
+        assert_eq!(prepare_pending_crashes(&path).unwrap()[0].submission_id, Some(id));
+        assert_eq!(read_pending_crashes(&path)[0].submission_id, Some(id));
+        save_pending_crash(&dir, "p", fresh, crash_req("new")).unwrap();
+        finish_pending_crash(&path, id, true);
+        assert_eq!(read_pending_crashes(&path)[0].attempts, 1);
+        finish_pending_crash(&path, id, false);
+        let pending = read_pending_crashes(&path);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].submission_id, Some(fresh));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_pending_crash_gets_id_on_disk_before_sending() {
+        let dir = temp_game_dir("pending-legacy");
+        let path = pending_crashes_path(&dir);
+        let legacy = PendingCrash {
             profile_id: "p".into(),
-            attempts: 0,
+            attempts: 2,
+            submission_id: None,
             delivered: false,
-            request: crash_req(tag),
-        }
-    }
-
-    #[test]
-    fn merge_keeps_saved_while_sending() {
-        // Пока drain слал old-1/old-2, игра упала и сохранила fresh.
-        let merged = merge_pending(
-            vec![pending("old-1"), pending("old-2")],
-            vec![pending("fresh")],
-        );
-        let tags: Vec<&str> = merged.iter().map(|p| p.request.log.as_str()).collect();
-        assert_eq!(tags, vec!["old-1", "old-2", "fresh"]);
-    }
-
-    #[test]
-    fn merge_drops_oldest_when_over_cap() {
-        let mut failed = Vec::new();
-        for i in 0..MAX_PENDING_CRASHES {
-            failed.push(pending(&format!("old-{i}")));
-        }
-        let merged = merge_pending(failed, vec![pending("fresh")]);
-        assert_eq!(merged.len(), MAX_PENDING_CRASHES);
-        // Старейший выброшен, свежий сохранён.
-        assert_eq!(merged.first().unwrap().request.log, "old-1");
-        assert_eq!(merged.last().unwrap().request.log, "fresh");
-    }
-
-    #[test]
-    fn merge_does_not_lose_delivery_marker() {
-        let mut delivered = pending("already-sent");
-        delivered.delivered = true;
-        let merged = merge_pending(vec![delivered], vec![pending("fresh")]);
-        assert!(merged[0].delivered);
-        assert!(!merged[1].delivered);
+            request: crash_req("legacy"),
+        };
+        write_pending_crashes(&path, &[legacy]).unwrap();
+        let id = prepare_pending_crashes(&path).unwrap()[0].submission_id;
+        assert!(id.is_some());
+        assert_eq!(read_pending_crashes(&path)[0].submission_id, id);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4728,7 +4743,7 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
         assert!(!path.exists(), "битый файл должен быть убран с пути");
         assert!(dir.join("pending-crashes.json.corrupt").exists());
         // Очередь продолжает работать после этого.
-        save_pending_crash(&dir, "p", crash_req("after-corrupt"));
+        save_pending_crash(&dir, "p", uuid::Uuid::new_v4(), crash_req("after-corrupt")).unwrap();
         assert_eq!(read_pending_crashes(&path).len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -4738,7 +4753,7 @@ com.mojang.realmsclient.exception.RealmsServiceException: Realms authentication 
     fn queue_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir = temp_game_dir("pending-perms");
-        save_pending_crash(&dir, "p", crash_req("secret-log"));
+        save_pending_crash(&dir, "p", uuid::Uuid::new_v4(), crash_req("secret-log")).unwrap();
         let mode = std::fs::metadata(pending_crashes_path(&dir)).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "в отчётах логи и окружение машины");
         let _ = std::fs::remove_dir_all(&dir);

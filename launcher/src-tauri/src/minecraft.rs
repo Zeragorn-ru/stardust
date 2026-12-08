@@ -882,6 +882,13 @@ fn jvm_proxy_args(proxy_type: &crate::commands::ProxyType) -> Vec<String> {
     args
 }
 
+pub(crate) const GC_LOG_FILE: &str = "gc-client-zgc.log";
+
+/// Относительный путь: JVM пишет журнал в каталог запущенного экземпляра игры.
+fn gc_log_arg() -> String {
+    format!("-Xlog:gc*,safepoint:file={GC_LOG_FILE}:time,uptime,level,tags:filecount=3,filesize=16M")
+}
+
 fn jvm_tuning_args(provider: JavaProvider, java_major: u32) -> Vec<String> {
     // Лаунчер требует Java 21+ (см. java::JAVA_VERSION). Distant Horizons
     // ругается на G1 и на -XX:+DisableExplicitGC; concurrent GC (ZGC) снимает
@@ -889,7 +896,7 @@ fn jvm_tuning_args(provider: JavaProvider, java_major: u32) -> Vec<String> {
     //
     // Базовый набор общий для HotSpot/OpenJDK. Ветка по provider — точка для
     // безопасных vendor-specific флагов без риска сломать system/custom Java.
-    let mut args = vec!["-XX:+UseZGC".to_string()];
+    let mut args = vec!["-XX:+UseZGC".to_string(), gc_log_arg()];
 
     match provider {
         JavaProvider::Temurin
@@ -903,8 +910,7 @@ fn jvm_tuning_args(provider: JavaProvider, java_major: u32) -> Vec<String> {
             }
         }
         JavaProvider::System | JavaProvider::Custom => {
-            // System/custom могут быть нестандартными HotSpot-сборками;
-            // оставляем только UseZGC.
+            // Не добавляем ZGenerational для system/custom.
         }
     }
 
@@ -2381,13 +2387,18 @@ async fn ensure_authlib_injector(
     }
 
     progress.set_label("checking", "Загружаем StarDust authlib-injector…");
-    let admin_url = format!("{}/authlib-injector.jar", crate::backend::admin_base_url());
+    let admin_base = crate::backend::admin_base_url();
+    let mut admin_url = reqwest::Url::parse(&format!("{admin_base}/authlib-injector.jar"))
+        .map_err(|e| format!("Некорректный URL authlib-injector: {e}"))?;
+    if let Some(hash) = expected_sha256.as_deref() {
+        admin_url.query_pairs_mut().append_pair("sha256", hash);
+    }
     let temporary = data_dir.join("authlib-injector.jar.download");
     let _ = std::fs::remove_file(&temporary);
     download_to(
         progress,
         http,
-        &admin_url,
+        admin_url.as_str(),
         &temporary,
         "StarDust authlib-injector",
         None,
@@ -2518,6 +2529,15 @@ pub(crate) async fn download_to_counted(
     .await
 }
 
+fn resumed_download_total(range: &str, offset: u64, length: Option<u64>) -> Option<u64> {
+    let (bounds, total) = range.strip_prefix("bytes ")?.split_once('/')?;
+    let (start, end) = bounds.split_once('-')?;
+    let (start, end, total): (u64, u64, u64) =
+        (start.parse().ok()?, end.parse().ok()?, total.parse().ok()?);
+    (offset > 0 && start == offset && start <= end && end.checked_add(1) == Some(total)
+        && length.is_none_or(|size| size == total - start)).then_some(total)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn download_inner(
     progress: &Progress,
@@ -2552,6 +2572,7 @@ async fn download_inner(
             .unwrap_or_default()
     ));
     let mut last_err = String::new();
+    let mut resume: Option<(reqwest::header::HeaderValue, u64, reqwest::Url)> = None;
 
     for attempt in 1..=MAX_ATTEMPTS {
         // ── Экспоненциальная задержка: 2 → 4 → 8 → 8 → 8 сек ──
@@ -2563,75 +2584,60 @@ async fn download_inner(
             tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
         }
 
-        // ── Определяем offset для resume ──
-        let resume_from: u64 = if attempt > 1 {
+        use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, RANGE};
+        let offset = if resume.is_some() {
             fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0)
         } else {
             0
         };
-
-        // ── HTTP-запрос (с Range-заголовком при resume) ──
-        let mut req = http.get(url);
-        if resume_from > 0 {
-            req = req.header("Range", format!("bytes={resume_from}-"));
+        let mut req = http.get(url).header(ACCEPT_ENCODING, "identity");
+        if let Some((tag, total, _)) = resume.as_ref().filter(|(_, total, _)| offset > 0 && offset < *total) {
+            debug_assert!(offset < *total);
+            req = req.header(RANGE, format!("bytes={offset}-")).header(IF_RANGE, tag);
         }
-        let resp = match req.send().await {
-            Ok(r) => r,
+        let mut resp = match req.send().await.and_then(reqwest::Response::error_for_status) {
+            Ok(resp) => resp,
             Err(e) => {
-                last_err = format!("Сетевая ошибка при скачивании {label}: {e}");
+                if e.status() == Some(reqwest::StatusCode::RANGE_NOT_SATISFIABLE) {
+                    resume = None;
+                }
+                last_err = format!("Не удалось скачать {label}: {e}");
                 tracing::warn!("[download] ошибка (попытка {attempt}): {last_err}");
                 continue;
             }
         };
-        let mut resp = match resp.error_for_status() {
-            Ok(r) => r,
-            Err(e) => {
-                last_err = format!("Не удалось скачать {label}: {e}");
-                tracing::warn!("[download] HTTP ошибка (попытка {attempt}): {last_err}");
+        let identity = resp.headers().get(CONTENT_ENCODING)
+            .is_none_or(|value| value.as_bytes().eq_ignore_ascii_case(b"identity"));
+        let tag = resp.headers().get(ETAG).filter(|value| {
+            let bytes = value.as_bytes();
+            bytes.len() >= 2 && bytes.first() == Some(&b'"') && bytes.last() == Some(&b'"')
+        });
+        let (actual_offset, total) = if resp.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+            let total = resp.headers().get(CONTENT_RANGE).and_then(|value| value.to_str().ok())
+                .and_then(|range| resumed_download_total(range, offset, resp.content_length()));
+            if !identity || !resume.as_ref().is_some_and(|(old_tag, old_total, old_url)| {
+                tag == Some(old_tag) && total == Some(*old_total) && resp.url() == old_url
+            }) {
+                resume = None;
+                last_err = format!("Сервер вернул несовместимый диапазон для {label}");
                 continue;
             }
-        };
-
-        // ── Определяем offset для resume ──
-        // 206 Partial Content — сервер принял Range, дописываем к существующему.
-        // 200 OK (или любой другой) — полный ответ, начинаем с нуля,
-        // даже если мы отправили Range (бывает сsome CDN/прокси).
-        let is_partial = resp.status() == 206;
-        let actual_offset = if is_partial && resume_from > 0 {
-            resume_from
+            (offset, total)
+        } else if resp.status() == reqwest::StatusCode::OK {
+            let total = resp.content_length();
+            resume = tag.zip(total).filter(|_| identity)
+                .map(|(tag, total)| (tag.clone(), total, resp.url().clone()));
+            (0, total)
         } else {
-            0
+            resume = None;
+            last_err = format!("Неожиданный HTTP-статус для {label}: {}", resp.status());
+            continue;
         };
-
-        let total = resp.content_length().map(|cl| cl + actual_offset);
         let mut file = if actual_offset > 0 {
-            // Resume: открываем существующий файл и дописываем
-            match fs::OpenOptions::new().append(true).open(&tmp) {
-                Ok(f) => f,
-                Err(_) => {
-                    // Файл пропал — начинаем с нуля
-                    match fs::File::create(&tmp) {
-                        Ok(f) => f,
-                        Err(e) => {
-                            return Err(format!(
-                                "Не удалось создать временный файл {}: {e}",
-                                tmp.display()
-                            ))
-                        }
-                    }
-                }
-            }
+            fs::OpenOptions::new().append(true).open(&tmp)
         } else {
-            match fs::File::create(&tmp) {
-                Ok(f) => f,
-                Err(e) => {
-                    return Err(format!(
-                        "Не удалось создать временный файл {}: {e}",
-                        tmp.display()
-                    ))
-                }
-            }
-        };
+            fs::File::create(&tmp)
+        }.map_err(|e| format!("Не удалось открыть {}: {e}", tmp.display()))?;
 
         let mut downloaded = actual_offset;
         let mut hasher = Sha1::new();
@@ -2701,26 +2707,23 @@ async fn download_inner(
         if let Some(e) = chunk_err {
             last_err = e;
             tracing::warn!("[download] обрыв (попытка {attempt}): {last_err}");
-            // После ошибки декодирования/потока начинаем заново. Resume через
-            // прокси может склеить несовместимые или уже распакованные куски.
-            let _ = fs::remove_file(&tmp);
+            drop(file);
+            if !resume.as_ref().is_some_and(|(_, total, _)| downloaded > 0 && downloaded < *total) {
+                resume = None;
+                let _ = fs::remove_file(&tmp);
+            }
             continue;
         }
 
-        if let Err(e) = file.flush() {
-            return Err(e.to_string());
-        }
+        file.flush().map_err(|e| e.to_string())?;
         drop(file);
 
-        // ── Верификация размера ──
-        if let Some(expected) = expected_size {
-            if downloaded != expected {
-                last_err =
-                    format!("Размер {label}: скачано {downloaded} байт, ожидалось {expected}");
-                tracing::warn!("[download] неверный размер (попытка {attempt}): {last_err}");
-                let _ = fs::remove_file(&tmp);
-                continue;
-            }
+        if let Some(expected) = expected_size.or(total).filter(|&size| downloaded != size) {
+            last_err = format!("Размер {label}: скачано {downloaded} байт, ожидалось {expected}");
+            tracing::warn!("[download] неверный размер (попытка {attempt}): {last_err}");
+            resume = None;
+            let _ = fs::remove_file(&tmp);
+            continue;
         }
 
         // ── Верификация SHA-1 (по хешу, собранному по ходу скачивания) ──
@@ -2729,6 +2732,7 @@ async fn download_inner(
             if !actual.eq_ignore_ascii_case(expected) {
                 last_err = format!("SHA-1 {label}: получен {actual}, ожидался {expected}");
                 tracing::warn!("[download] неверный хеш (попытка {attempt}): {last_err}");
+                resume = None;
                 let _ = fs::remove_file(&tmp);
                 continue;
             }
@@ -3086,6 +3090,21 @@ fn current_os_name() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resume_requires_exact_tail_of_same_length() {
+        assert_eq!(super::resumed_download_total("bytes 10-29/30", 10, Some(20)), Some(30));
+        for (range, offset, length) in [
+            ("bytes 9-29/30", 10, Some(21)),
+            ("bytes 10-19/30", 10, Some(10)),
+            ("bytes 10-29/30", 10, Some(19)),
+            ("bytes 0-29/30", 0, Some(30)),
+            ("bytes 10-29/*", 10, Some(20)),
+            ("bytes 10-18446744073709551615/30", 10, None),
+        ] {
+            assert_eq!(super::resumed_download_total(range, offset, length), None);
+        }
+    }
+
     use super::*;
 
     fn purge_temp_dir() -> PathBuf {
@@ -3758,6 +3777,10 @@ mod tests {
             JavaProvider::Custom,
         ] {
             let args = jvm_tuning_args(provider, 21);
+            assert_eq!(
+                args.iter().filter(|arg| arg.starts_with("-Xlog:gc*")).map(String::as_str).collect::<Vec<_>>(),
+                ["-Xlog:gc*,safepoint:file=gc-client-zgc.log:time,uptime,level,tags:filecount=3,filesize=16M"]
+            );
             assert!(
                 args.iter().any(|a| a == "-XX:+UseZGC"),
                 "expected UseZGC for {provider:?}, got {args:?}"

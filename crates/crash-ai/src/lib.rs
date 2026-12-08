@@ -463,6 +463,7 @@ pub fn build_prompt(crash: &CrashInput) -> String {
         ("modReport", "Отчёт мода Stardust"),
         ("crashReport", "crash-report.txt"),
         ("jvmLog", "JVM-лог нативного краша (hs_err_pid)"),
+        ("gcLog", "gc-client-zgc.log (GC и safepoint)"),
         ("stackTrace", "stack trace"),
         ("latestLog", "latest.log"),
         ("debugLog", "debug.log"),

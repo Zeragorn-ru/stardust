@@ -86,50 +86,34 @@ pub async fn fetch_manifest(
     client: &reqwest::Client,
     data_dir: &std::path::Path,
 ) -> Result<Option<protocol::Manifest>, String> {
-    let cache_path = data_dir.join("cached-manifest.json");
+    fetch_manifest_at(client, data_dir, &format!("{}/manifest", admin_base_url())).await
+}
 
-    match client
-        .get(format!("{}/manifest", admin_base_url()))
-        .send()
-        .await
-    {
+async fn fetch_manifest_at(
+    client: &reqwest::Client,
+    data_dir: &std::path::Path,
+    url: &str,
+) -> Result<Option<protocol::Manifest>, String> {
+    let cache_path = data_dir.join("cached-manifest.json");
+    let error = match client.get(url).send().await {
         Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
-            // Активной сборки нет — удаляем кеш.
             let _ = std::fs::remove_file(&cache_path);
-            Ok(None)
+            return Ok(None);
         }
-        Ok(resp) if resp.status().is_success() => {
-            match resp.json::<protocol::Manifest>().await {
-                Ok(manifest) => {
-                    // Сохраняем в кеш (best-effort). Атомарно: обрезанный
-                    // cached-manifest.json иначе станет фоллбэком при сбое сети
-                    // и синхронизация пойдёт по пустому манифесту.
-                    if let Ok(bytes) = serde_json::to_vec(&manifest) {
-                        let _ = crate::fsutil::write_atomic(&cache_path, &bytes);
-                    }
-                    tracing::debug!("[manifest] скачан и закеширован");
-                    Ok(Some(manifest))
+        Ok(resp) if resp.status().is_success() => match resp.json::<protocol::Manifest>().await {
+            Ok(manifest) => {
+                if let Ok(bytes) = serde_json::to_vec(&manifest) {
+                    let _ = crate::fsutil::write_atomic(&cache_path, &bytes);
                 }
-                Err(e) => Err(format!("Некорректный манифест сборки: {e}")),
-            }
-        }
-        Ok(resp) => {
-            let status = resp.status();
-            tracing::warn!("[manifest] сервер сборок вернул {status}, пробуем кеш");
-            if let Some(manifest) = read_cached_manifest(&cache_path) {
                 return Ok(Some(manifest));
             }
-            Err(format!("Ошибка сервера сборок ({})", status.as_u16()))
-        }
-        Err(e) => {
-            // Сетевая ошибка — пробуем кеш.
-            tracing::warn!("[manifest] сетевая ошибка ({e}), пробуем кеш");
-            if let Some(manifest) = read_cached_manifest(&cache_path) {
-                return Ok(Some(manifest));
-            }
-            Err(network_error(e))
-        }
-    }
+            Err(e) => format!("Некорректный манифест сборки: {e}"),
+        },
+        Ok(resp) => format!("Ошибка сервера сборок ({})", resp.status().as_u16()),
+        Err(e) => network_error(e),
+    };
+    tracing::warn!("[manifest] {error}, пробуем кеш");
+    read_cached_manifest(&cache_path).map(Some).ok_or(error)
 }
 
 /// Политика сторонних файлов для лаунчера (запрос по токену игрока).
@@ -924,6 +908,9 @@ pub struct ReportCrashRequest {
     /// JVM-лог нативного краша (hs_err_pid*.log).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jvm_log: Option<String>,
+    /// Хвост журнала GC и safepoint текущей сессии.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gc_log: Option<String>,
     /// Версия лаунчера на момент краша (для AI-разбора).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launcher_version: Option<String>,
@@ -974,10 +961,12 @@ pub async fn report_crash(
     client: &reqwest::Client,
     token: &str,
     req: &ReportCrashRequest,
+    submission_id: uuid::Uuid,
 ) -> Result<Option<ReportCrashResponse>, ReportCrashError> {
     let resp = client
         .post(format!("{}/api/report-crash", base_url()))
         .bearer_auth(token)
+        .header("x-crash-submission-id", submission_id.to_string())
         .json(&req)
         .send()
         .await
@@ -1200,5 +1189,54 @@ mod external_policy_cache_tests {
         let policy: ExternalPolicy = serde_json::from_str(r#"{"purgeExternal":true}"#).unwrap();
         assert!(policy.purge_external);
         assert!(policy.block_rules.is_none());
+    }
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn serve_once(response: &'static [u8]) -> (String, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/manifest", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut request = std::io::BufReader::new(&mut stream);
+            use std::io::BufRead;
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            request.into_inner().write_all(response).unwrap();
+        });
+        (url, worker)
+    }
+
+    #[test]
+    fn truncated_manifest_keeps_cache_but_not_found_clears_it() {
+        let dir = std::env::temp_dir().join(format!("stardust-manifest-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let cache = dir.join("cached-manifest.json");
+        let bytes = br#"{"version":"cached","loader":{"minecraft":"1.21.1","kind":"vanilla","version":""},"files":[]}"#;
+        std::fs::write(&cache, bytes).unwrap();
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(5)).build().unwrap();
+            let (url, worker) = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{");
+            let manifest = fetch_manifest_at(&client, &dir, &url).await.unwrap().unwrap();
+            assert_eq!(manifest.version, "cached");
+            assert_eq!(std::fs::read(&cache).unwrap(), bytes);
+            worker.join().unwrap();
+
+            let (url, worker) = serve_once(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            assert!(fetch_manifest_at(&client, &dir, &url).await.unwrap().is_none());
+            assert!(!cache.exists());
+            worker.join().unwrap();
+        });
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1636,6 +1636,8 @@ struct ReportCrashRequest {
     /// падения рендерера не диагностируются.
     #[serde(default)]
     jvm_log: Option<String>,
+    #[serde(default)]
+    gc_log: Option<String>,
     /// Версия лаунчера на момент краша.
     #[serde(default)]
     launcher_version: Option<String>,
@@ -1658,6 +1660,15 @@ async fn report_crash(
     // и таблицу логов.
     rate_limited(&state, get_client_ip(&headers, addr))?;
     let account = current_account(&state, &headers).await?;
+    let submission_id = headers
+        .get("x-crash-submission-id")
+        .map(|header| {
+            header.to_str().ok()
+                .and_then(|value| uuid::Uuid::parse_str(value).ok())
+                .map(|id| id.to_string())
+                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Некорректный ID отправки отчёта"))
+        })
+        .transpose()?;
     let username = &account.username;
 
     let exit_code_str = match req.exit_code {
@@ -1676,12 +1687,11 @@ async fn report_crash(
     // историю крашей и на что опирается AI-разбор; сорвавшаяся доставка в
     // Telegram не должна её отменять (в отличие от регистрации, здесь
     // уведомление — вспомогательное: отчёт всё равно виден в админке).
-    let log_id = state
+    let (log_id, inserted) = state
         .store
-        .record_server_log(
-            "client_crash",
-            Some(&account.username),
-            Some(&account.uuid),
+        .record_client_crash(
+            username,
+            &account.uuid,
             &crash_db_summary(req.exit_code, req.mod_report.as_deref(), req.crash_report.as_deref(), Some(&req.log)),
             serde_json::json!({
                 "exitCode": req.exit_code,
@@ -1693,18 +1703,31 @@ async fn report_crash(
                 "environment": req.environment,
                 "mods": req.mods,
                 "jvmLog": req.jvm_log,
+                "gcLog": req.gc_log,
                 "launcherVersion": req.launcher_version,
                 "manifestSha": req.manifest_sha,
                 "playerChoices": req.player_choices,
             }),
+            submission_id.as_deref(),
         )
         .await?;
-    if let Err(e) = state
-        .store
-        .notify_admins_with_document(&summary, "latest.log", req.log.as_bytes())
-        .await
-    {
-        tracing::warn!("[crash] уведомление админов о краше #{log_id}: {e}");
+    if inserted {
+        if let Err(e) = state
+            .store
+            .notify_admins_with_document(&summary, "latest.log", req.log.as_bytes())
+            .await
+        {
+            tracing::warn!("[crash] уведомление админов о краше #{log_id}: {e}");
+        }
+        if let Some(gc_log) = req.gc_log.as_deref().filter(|text| !text.trim().is_empty()) {
+            let caption = format!("Журнал GC и safepoint: краш #{log_id}, игрок «{username}»");
+            if let Err(e) = state.store
+                .notify_admins_with_document(&caption, "gc-client-zgc.log", gc_log.as_bytes())
+                .await
+            {
+                tracing::warn!("[crash] вложение GC для краша #{log_id}: {e}");
+            }
+        }
     }
 
     // Немедленный AI-разбор: игрок ждёт вердикт на экране краша, поэтому не
@@ -1717,7 +1740,7 @@ async fn report_crash(
         .ok()
         .flatten()
         .is_some();
-    if ai_enabled {
+    if ai_enabled && inserted {
         let _ = state
             .store
             .set_crash_ai(log_id, "pending", &serde_json::json!({}))
