@@ -7625,8 +7625,8 @@ async fn authlib_injector(
     Query(query): Query<InjectorQuery>,
 ) -> Result<Response, ApiError> {
     // Запрос по хешу обслуживаем сразу, если нужный снимок ещё на месте.
-    if query.sha256.is_none() || !state.injector.lock().await.as_ref()
-        .is_some_and(|cached| query.sha256.as_deref() == Some(cached.sha256.as_str()))
+    if state.injector.lock().await.as_ref()
+        .is_none_or(|cached| query.sha256.as_deref() != Some(cached.sha256.as_str()))
     {
         refresh_injector(&state).await?;
     }
