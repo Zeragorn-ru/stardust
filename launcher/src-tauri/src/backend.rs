@@ -133,8 +133,8 @@ pub async fn fetch_manifest(
 }
 
 /// Политика сторонних файлов для лаунчера (запрос по токену игрока).
-/// Единый ответ auth-server: общие allowlist и block rules плюс
-/// индивидуальный запрет — клиент ничего не склеивает сам.
+/// Полный ответ auth-server приоритетен; старый ответ без правил
+/// оставляет в силе общий блок-лист из манифеста.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalPolicy {
@@ -144,23 +144,8 @@ pub struct ExternalPolicy {
     /// Разрешённые сторонние моды.
     #[serde(default)]
     pub allowlist: Vec<protocol::ExternalModAllowlistEntry>,
-    /// Правила блокировки сторонних модов и паков.
-    #[serde(default)]
-    pub block_rules: Vec<protocol::ExternalModBlockRule>,
-}
-
-/// Сколько живёт кеш политики. `purgeExternal` удаляет файлы игрока, поэтому
-/// вечно применять последний ответ нельзя: после снятия запрета он бы ещё
-/// долго стирал моды, а после включения мог бы не дойти до офлайн-клиента.
-const EXTERNAL_POLICY_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
-
-/// Ответ auth-server вместе со временем сохранения: без него свежий запрет
-/// не отличить от включённого неделю назад.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CachedExternalPolicy {
-    saved_at: u64,
-    policy: ExternalPolicy,
+    /// `None` — сервер не прислал правила; пустой список — прислал.
+    pub block_rules: Option<Vec<protocol::ExternalModBlockRule>>,
 }
 
 /// Файл кеша политики — отдельный на аккаунт: иначе на одной машине игрок A
@@ -182,16 +167,7 @@ fn external_policy_cache_path(
     data_dir.join(format!("cached-external-policy-{key}.json"))
 }
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
-
-/// Запрашивает per-player политику у auth-server'а. При сетевой ошибке
-/// отдаёт последнюю известную версию из кеша, пока ей меньше суток: запрет
-/// должен действовать и офлайн, но не бесконечно.
+/// При сбое сети используем последний ответ для этого аккаунта.
 pub async fn fetch_external_policy(
     client: &reqwest::Client,
     token: &str,
@@ -201,24 +177,21 @@ pub async fn fetch_external_policy(
     let cache_path = external_policy_cache_path(data_dir, account_uuid);
     match client
         .get(format!("{}/api/external-policy", base_url()))
+        .timeout(std::time::Duration::from_secs(5))
         .bearer_auth(token)
         .send()
         .await
     {
         Ok(resp) if resp.status().is_success() => match resp.json::<ExternalPolicy>().await {
             Ok(policy) => {
-                let cached = CachedExternalPolicy {
-                    saved_at: unix_now(),
-                    policy: policy.clone(),
-                };
-                if let Ok(bytes) = serde_json::to_vec(&cached) {
+                if let Ok(bytes) = serde_json::to_vec(&policy) {
                     let _ = crate::fsutil::write_atomic(&cache_path, &bytes);
                 }
                 policy
             }
             Err(e) => {
                 tracing::warn!("[policy] некорректный ответ external-policy: {e}");
-                read_cached_policy(&cache_path, unix_now())
+                read_cached_policy(&cache_path)
             }
         },
         Ok(resp) => {
@@ -226,29 +199,20 @@ pub async fn fetch_external_policy(
                 "[policy] external-policy вернул {}, используем кеш",
                 resp.status()
             );
-            read_cached_policy(&cache_path, unix_now())
+            read_cached_policy(&cache_path)
         }
         Err(e) => {
             tracing::warn!("[policy] external-policy недоступен ({e}), используем кеш");
-            read_cached_policy(&cache_path, unix_now())
+            read_cached_policy(&cache_path)
         }
     }
 }
 
-/// Читает кеш, если он свежий. Просроченный или старый формат считаем
-/// отсутствующим: удалять файлы по догадке хуже, чем не применить запрет.
-fn read_cached_policy(path: &std::path::Path, now: u64) -> ExternalPolicy {
-    let Ok(bytes) = std::fs::read(path) else {
-        return ExternalPolicy::default();
-    };
-    let Ok(cached) = serde_json::from_slice::<CachedExternalPolicy>(&bytes) else {
-        return ExternalPolicy::default();
-    };
-    if now.saturating_sub(cached.saved_at) > EXTERNAL_POLICY_CACHE_TTL_SECS {
-        tracing::warn!("[policy] кеш external-policy устарел, запрет не применяем");
-        return ExternalPolicy::default();
-    }
-    cached.policy
+fn read_cached_policy(path: &std::path::Path) -> ExternalPolicy {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1191,17 +1155,6 @@ mod external_policy_cache_tests {
         dir
     }
 
-    fn write_cache(path: &Path, saved_at: u64, purge: bool) {
-        let cached = CachedExternalPolicy {
-            saved_at,
-            policy: ExternalPolicy {
-                purge_external: purge,
-                ..Default::default()
-            },
-        };
-        std::fs::write(path, serde_json::to_vec(&cached).unwrap()).unwrap();
-    }
-
     #[test]
     fn external_policy_deserializes_full_server_response() {
         let policy: ExternalPolicy = serde_json::from_str(
@@ -1210,7 +1163,7 @@ mod external_policy_cache_tests {
         .unwrap();
         assert!(policy.purge_external);
         assert_eq!(policy.allowlist.len(), 1);
-        assert_eq!(policy.block_rules.len(), 1);
+        assert_eq!(policy.block_rules.as_ref().unwrap().len(), 1);
     }
 
     #[test]
@@ -1229,28 +1182,23 @@ mod external_policy_cache_tests {
     }
 
     #[test]
-    fn cached_policy_expires_after_ttl() {
+    fn cached_policy_preserves_rules_and_is_scoped_to_account() {
         let dir = temp_dir();
-        let path = dir.join("policy.json");
-        write_cache(&path, 1_000, true);
-        assert!(read_cached_policy(&path, 1_060).purge_external);
-        assert!(
-            read_cached_policy(&path, 1_000 + EXTERNAL_POLICY_CACHE_TTL_SECS).purge_external
-        );
-        assert!(
-            !read_cached_policy(&path, 1_000 + EXTERNAL_POLICY_CACHE_TTL_SECS + 1)
-                .purge_external
-        );
+        let path = external_policy_cache_path(&dir, "account-a");
+        std::fs::write(&path, br#"{"purgeExternal":true,"blockRules":[]}"#).unwrap();
+        let policy = read_cached_policy(&path);
+        assert!(policy.purge_external);
+        assert!(policy.block_rules.unwrap().is_empty());
+        let other = read_cached_policy(&external_policy_cache_path(&dir, "account-b"));
+        assert!(!other.purge_external);
+        assert!(other.block_rules.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn cached_policy_ignores_legacy_and_missing_cache() {
-        let dir = temp_dir();
-        let path = dir.join("policy.json");
-        assert!(!read_cached_policy(&path, 0).purge_external);
-        std::fs::write(&path, br#"{"purgeExternal":true}"#).unwrap();
-        assert!(!read_cached_policy(&path, 0).purge_external);
-        let _ = std::fs::remove_dir_all(&dir);
+    fn old_response_does_not_override_manifest_rules() {
+        let policy: ExternalPolicy = serde_json::from_str(r#"{"purgeExternal":true}"#).unwrap();
+        assert!(policy.purge_external);
+        assert!(policy.block_rules.is_none());
     }
 }
