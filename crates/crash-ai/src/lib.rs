@@ -607,55 +607,10 @@ pub async fn analyze_external_file(
     );
 
     let url = format!("{}/chat/completions", config.endpoint);
-    let body = serde_json::json!({
-        "model": config.model,
-        "temperature": 0.1,
-        "messages": [
-            { "role": "system", "content": EXTERNAL_SYSTEM_PROMPT },
-            { "role": "user", "content": prompt },
-        ],
-        "response_format": { "type": "json_object" },
-    });
-
-    let response = http
-        .post(&url)
-        .timeout(REQUEST_TIMEOUT)
-        .bearer_auth(&config.api_key)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("запрос к AI-провайдеру: {e}"))?;
-
-    let status = response.status();
-    if !status.is_success() {
-        let text = response.text().await.unwrap_or_default();
-        let head: String = text.chars().take(300).collect();
-        return Err(format!("AI-провайдер ответил {status}: {head}"));
-    }
-
-    #[derive(Deserialize)]
-    struct Completion {
-        choices: Vec<ExtChoice>,
-    }
-    #[derive(Deserialize)]
-    struct ExtChoice {
-        message: ExtMessage,
-    }
-    #[derive(Deserialize)]
-    struct ExtMessage {
-        content: String,
-    }
-    let completion: Completion = response
-        .json()
-        .await
-        .map_err(|e| format!("разбор ответа AI-провайдера: {e}"))?;
-    let content = completion
-        .choices
-        .into_iter()
-        .next()
-        .map(|c| c.message.content)
-        .ok_or_else(|| "AI-провайдер вернул пустой ответ".to_string())?;
-    parse_external_verdict(&content, &config.model)
+    external_verdict_with_fallback(config, &prompt, |body| {
+        send_external_request(http, &url, config, body)
+    })
+    .await
 }
 
 /// Разбирает JSON-ответ модели в [`ExternalVerdict`] (снимает markdown-ограждение).
@@ -748,9 +703,323 @@ pub fn external_file_notification(
     )
 }
 
+/// Имя инструмента, которым модель отдаёт вердикт в режиме tool calling.
+const EXTERNAL_VERDICT_TOOL: &str = "report_external_file_verdict";
+
+/// JSON-схема инструмента вердикта: провайдер валидирует аргументы сам,
+/// но результат всё равно проходит через [`parse_external_verdict`].
+fn external_verdict_tool() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": EXTERNAL_VERDICT_TOOL,
+            "description": "Отдаёт вердикт античит-проверки стороннего файла (мод, ресурспак или шейдерпак).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": ["forbidden", "suspicious", "allowed"],
+                        "description": "forbidden — запрещён; suspicious — нужна ручная проверка; allowed — безопасен."
+                    },
+                    "category": {
+                        "type": "string",
+                        "description": "Категория нарушения (xray, combat, movement, fullbright, cheat-suite, griefing) или benign для allowed."
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "1–2 коротких предложения по-русски с конкретными признаками из дайджеста."
+                    },
+                    "source_url": {
+                        "type": "string",
+                        "description": "URL страницы мода на хостинге из блока поиска; пустая строка, если совпадения нет."
+                    }
+                },
+                "required": ["status", "category", "reason"]
+            }
+        }
+    })
+}
+
+/// Тело запроса к провайдеру. `use_tools` переключает режим: сначала
+/// пробуем tool calling, при ошибке повторяем обычным JSON-ответом.
+fn external_request_body(config: &Config, prompt: &str, use_tools: bool) -> serde_json::Value {
+    let system = if use_tools {
+        format!(
+            "{EXTERNAL_SYSTEM_PROMPT}\nНе отвечай текстом: вызови инструмент {EXTERNAL_VERDICT_TOOL}."
+        )
+    } else {
+        EXTERNAL_SYSTEM_PROMPT.to_string()
+    };
+    let mut body = serde_json::json!({
+        "model": config.model,
+        "temperature": 0.1,
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": prompt },
+        ],
+    });
+    if use_tools {
+        body["tools"] = serde_json::json!([external_verdict_tool()]);
+        body["tool_choice"] = serde_json::json!({
+            "type": "function",
+            "function": { "name": EXTERNAL_VERDICT_TOOL }
+        });
+    } else {
+        body["response_format"] = serde_json::json!({ "type": "json_object" });
+    }
+    body
+}
+
+/// Разбирает ответ провайдера: сначала аргументы tool call, потом обычный
+/// `content` (провайдеры, игнорирующие tools, отвечают как раньше).
+fn parse_external_completion(
+    completion: &serde_json::Value,
+    model: &str,
+) -> Result<ExternalVerdict, String> {
+    #[derive(Deserialize)]
+    struct Completion {
+        #[serde(default)]
+        choices: Vec<Choice>,
+    }
+    #[derive(Deserialize)]
+    struct Choice {
+        message: Message,
+    }
+    #[derive(Deserialize)]
+    struct Message {
+        #[serde(default)]
+        content: Option<String>,
+        #[serde(default)]
+        tool_calls: Vec<ToolCall>,
+    }
+    #[derive(Deserialize)]
+    struct ToolCall {
+        function: FunctionCall,
+    }
+    #[derive(Deserialize)]
+    struct FunctionCall {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        arguments: String,
+    }
+
+    let completion: Completion = serde_json::from_value(completion.clone())
+        .map_err(|e| format!("разбор ответа AI-провайдера: {e}"))?;
+    let message = completion
+        .choices
+        .into_iter()
+        .next()
+        .map(|choice| choice.message)
+        .ok_or_else(|| "AI-провайдер вернул пустой ответ".to_string())?;
+
+    let mut tool_error = None;
+    for call in message.tool_calls {
+        // Чужие инструменты игнорируем: нас интересует только вердикт.
+        if !call.function.name.is_empty() && call.function.name != EXTERNAL_VERDICT_TOOL {
+            continue;
+        }
+        match parse_external_verdict(&call.function.arguments, model) {
+            Ok(verdict) => return Ok(verdict),
+            Err(error) => tool_error = Some(error),
+        }
+    }
+    match message.content.filter(|content| !content.trim().is_empty()) {
+        Some(content) => {
+            parse_external_verdict(&content, model).map_err(|content_error| match &tool_error {
+                Some(tool_error) => format!("tool call: {tool_error}; content: {content_error}"),
+                None => content_error,
+            })
+        }
+        None => Err(tool_error.unwrap_or_else(|| "AI-провайдер вернул пустой ответ".to_string())),
+    }
+}
+
+/// Одна HTTP-попытка: отправляет готовое тело и отдаёт сырой ответ.
+async fn send_external_request(
+    http: &Client,
+    url: &str,
+    config: &Config,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let response = http
+        .post(url)
+        .timeout(REQUEST_TIMEOUT)
+        .bearer_auth(&config.api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("запрос к AI-провайдеру: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        let head: String = text.chars().take(300).collect();
+        return Err(format!("AI-провайдер ответил {status}: {head}"));
+    }
+    response
+        .json()
+        .await
+        .map_err(|e| format!("разбор ответа AI-провайдера: {e}"))
+}
+
+/// Пытается получить вердикт через tool calling, при любой ошибке повторяет
+/// запрос в JSON-режиме. Принимает функцию отправки, поэтому фоллбэк
+/// тестируется без сети.
+async fn external_verdict_with_fallback<F, Fut>(
+    config: &Config,
+    prompt: &str,
+    mut send: F,
+) -> Result<ExternalVerdict, String>
+where
+    F: FnMut(serde_json::Value) -> Fut,
+    Fut: std::future::Future<Output = Result<serde_json::Value, String>>,
+{
+    let tool_error = match send(external_request_body(config, prompt, true)).await {
+        Ok(completion) => match parse_external_completion(&completion, &config.model) {
+            Ok(verdict) => return Ok(verdict),
+            Err(error) => error,
+        },
+        Err(error) => error,
+    };
+    tracing::warn!("[external-ai] tool calling не сработал, повтор в JSON-режиме: {tool_error}");
+    let completion = send(external_request_body(config, prompt, false))
+        .await
+        .map_err(|json_error| format!("{json_error} (tool calling: {tool_error})"))?;
+    parse_external_completion(&completion, &config.model)
+        .map_err(|json_error| format!("{json_error} (tool calling: {tool_error})"))
+}
+
 #[cfg(test)]
 mod external_tests {
     use super::*;
+
+    fn test_config() -> Config {
+        Config {
+            endpoint: "http://localhost/v1".to_string(),
+            model: "test-model".to_string(),
+            api_key: "key".to_string(),
+        }
+    }
+
+    fn verdict_completion(content: &str) -> serde_json::Value {
+        serde_json::json!({ "choices": [{ "message": { "content": content } }] })
+    }
+
+    fn tool_completion(arguments: &str) -> serde_json::Value {
+        serde_json::json!({
+            "choices": [{
+                "message": {
+                    "content": null,
+                    "tool_calls": [{
+                        "type": "function",
+                        "function": {
+                            "name": EXTERNAL_VERDICT_TOOL,
+                            "arguments": arguments,
+                        }
+                    }]
+                }
+            }]
+        })
+    }
+
+    #[test]
+    fn external_tool_request_forces_verdict_tool_without_json_mode() {
+        let body = external_request_body(&test_config(), "prompt", true);
+        let tool = &body["tools"][0]["function"];
+        assert_eq!(tool["name"], EXTERNAL_VERDICT_TOOL);
+        assert_eq!(tool["parameters"]["required"][0], "status");
+        assert_eq!(
+            body["tool_choice"]["function"]["name"],
+            EXTERNAL_VERDICT_TOOL
+        );
+        assert!(body.get("response_format").is_none());
+    }
+
+    #[test]
+    fn external_json_request_keeps_response_format_without_tools() {
+        let body = external_request_body(&test_config(), "prompt", false);
+        assert_eq!(body["response_format"]["type"], "json_object");
+        assert!(body.get("tools").is_none());
+        assert!(body.get("tool_choice").is_none());
+    }
+
+    #[test]
+    fn completion_parses_tool_call_arguments() {
+        let completion =
+            tool_completion(r#"{"status":"forbidden","category":"xray","reason":"Подсветка руд"}"#);
+        let verdict = parse_external_completion(&completion, "m").expect("verdict");
+        assert_eq!(verdict.status, "forbidden");
+        assert_eq!(verdict.category, "xray");
+    }
+
+    #[test]
+    fn completion_parses_plain_content_when_provider_ignores_tools() {
+        let completion = verdict_completion(
+            r#"{"status":"allowed","category":"benign","reason":"обычный мод"}"#,
+        );
+        let verdict = parse_external_completion(&completion, "m").expect("verdict");
+        assert_eq!(verdict.status, "allowed");
+    }
+
+    #[tokio::test]
+    async fn external_verdict_retries_as_json_after_tool_error() {
+        let config = test_config();
+        let seen = std::cell::RefCell::new(Vec::new());
+        let responses = std::cell::RefCell::new(vec![
+            Err("tools unsupported".to_string()),
+            Ok(verdict_completion(
+                r#"{"status":"allowed","category":"benign","reason":"ok"}"#,
+            )),
+        ]);
+        let verdict = external_verdict_with_fallback(&config, "prompt", |body| {
+            seen.borrow_mut().push(body);
+            let response = responses.borrow_mut().remove(0);
+            async move { response }
+        })
+        .await
+        .expect("fallback verdict");
+        assert_eq!(verdict.status, "allowed");
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].get("tools").is_some());
+        assert!(seen[1].get("response_format").is_some());
+        assert!(seen[1].get("tools").is_none());
+    }
+
+    #[tokio::test]
+    async fn external_verdict_retries_as_json_after_invalid_tool_arguments() {
+        let config = test_config();
+        let responses = std::cell::RefCell::new(vec![
+            Ok(tool_completion(r#"{"status":"maybe"}"#)),
+            Ok(verdict_completion(
+                r#"{"status":"suspicious","category":"xray","reason":"неясно"}"#,
+            )),
+        ]);
+        let verdict = external_verdict_with_fallback(&config, "prompt", |_body| {
+            let response = responses.borrow_mut().remove(0);
+            async move { response }
+        })
+        .await
+        .expect("fallback verdict");
+        assert_eq!(verdict.status, "suspicious");
+    }
+
+    #[tokio::test]
+    async fn external_verdict_reports_both_errors_when_fallback_fails_too() {
+        let config = test_config();
+        let responses = std::cell::RefCell::new(vec![
+            Err("tools unsupported".to_string()),
+            Err("json broken".to_string()),
+        ]);
+        let error = external_verdict_with_fallback(&config, "prompt", |_body| {
+            let response = responses.borrow_mut().remove(0);
+            async move { response }
+        })
+        .await
+        .expect_err("both attempts fail");
+        assert!(error.contains("json broken"));
+    }
 
     #[test]
     fn parse_external_verdict_accepts_and_normalizes() {
@@ -766,14 +1035,14 @@ mod external_tests {
 
     #[test]
     fn parse_external_verdict_strips_fence_and_rejects_garbage() {
-        let fenced = "```json\n{\"status\":\"allowed\",\"category\":\"benign\",\"reason\":\"ok\"}\n```";
+        let fenced =
+            "```json\n{\"status\":\"allowed\",\"category\":\"benign\",\"reason\":\"ok\"}\n```";
         assert!(parse_external_verdict(fenced, "m").is_ok());
         assert!(parse_external_verdict("не JSON", "m").is_err());
-        assert!(parse_external_verdict(
-            r#"{"status":"maybe","category":"x","reason":"r"}"#,
-            "m"
-        )
-        .is_err());
+        assert!(
+            parse_external_verdict(r#"{"status":"maybe","category":"x","reason":"r"}"#, "m")
+                .is_err()
+        );
         assert!(parse_external_verdict(
             r#"{"status":"forbidden","category":"xray","reason":""}"#,
             "m"
