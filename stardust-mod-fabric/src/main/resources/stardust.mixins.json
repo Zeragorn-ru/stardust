@@ -9,7 +9,10 @@
     "BlockBehaviourMixin",
     "BlockMixin",
     "NoteBlockMixin",
+    "ContextAwarePredicateAccessor",
+    "EntityPredicateAccessor",
     "PlayerAdvancementsMixin",
+    "ServerPlayerAdvancementMixin",
     "EndPortalBlockMixin"
   ],
   "client": [
