@@ -30,6 +30,10 @@ final class StardustItemCustomization {
                     + "no(?:bold|n?italic|underline|strike|magic|obfuscated|obf)|"
                     + "bold|italic|underline|strike|magic|obfuscated|obf|reset",
             Pattern.CASE_INSENSITIVE);
+    // Пустой стиль наследует цвет и курсив подсказки предмета.
+    private static final Style RESET_STYLE = Style.EMPTY.withColor(ChatFormatting.WHITE)
+            .withBold(false).withItalic(false).withUnderlined(false)
+            .withStrikethrough(false).withObfuscated(false);
     private static final SimpleCommandExceptionType EMPTY_HAND = new SimpleCommandExceptionType(
             Component.literal("Возьмите предмет в основную руку."));
     private static final SimpleCommandExceptionType INVALID_LINE = new SimpleCommandExceptionType(
@@ -203,7 +207,7 @@ final class StardustItemCustomization {
             case "nostrike" -> style.withStrikethrough(false);
             case "&k", "magic", "obf", "obfuscated" -> style.withObfuscated(true);
             case "nomagic", "noobf", "noobfuscated" -> style.withObfuscated(false);
-            case "&r", "reset" -> Style.EMPTY;
+            case "&r", "reset" -> RESET_STYLE;
             default -> style.withColor(ChatFormatting.getByCode(format.charAt(1)));
         };
     }

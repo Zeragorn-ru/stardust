@@ -58,11 +58,32 @@ public class ItemCustomizationTest {
         var segments = name.getSiblings();
         assertEquals(0x12ab34, segments.get(0).getStyle().getColor().getValue());
         assertTrue(segments.get(0).getStyle().isBold());
-        assertNull(segments.get(1).getStyle().getColor());
+        assertEquals(0xffffff, segments.get(1).getStyle().getColor().getValue());
         assertTrue(segments.get(2).getStyle().isObfuscated());
         assertFalse(segments.get(3).getStyle().isObfuscated());
         run("resetname");
         assertNull(item.get(DataComponents.CUSTOM_NAME));
+    }
+
+    @Test
+    public void resetClearsInheritedTooltipFormatting() throws CommandSyntaxException {
+        run("addloreline &c&l&o&n&m&kСтили&RСброс");
+        run("setloreline 2 &aЦвет resetСброс");
+        var tooltip = item.get(DataComponents.LORE).styledLines();
+        for (var line : tooltip) {
+            line.visit((style, text) -> {
+                if (text.equals("Сброс")) {
+                    assertEquals(0xffffff, style.getColor().getValue());
+                    assertFalse(style.isItalic());
+                    assertFalse(style.isBold());
+                    assertFalse(style.isUnderlined());
+                    assertFalse(style.isStrikethrough());
+                    assertFalse(style.isObfuscated());
+                    return java.util.Optional.of(text);
+                }
+                return java.util.Optional.empty();
+            }, net.minecraft.network.chat.Style.EMPTY).orElseThrow();
+        }
     }
 
     @Test
