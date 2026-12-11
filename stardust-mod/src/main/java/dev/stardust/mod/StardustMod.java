@@ -82,6 +82,7 @@ public final class StardustMod {
     }
 
     private void onCommandsRegister(RegisterCommandsEvent event) {
+        StardustItemCustomization.register(event.getDispatcher());
         event.getDispatcher().register(
             Commands.literal("stardust")
                 .then(Commands.literal("refresh")

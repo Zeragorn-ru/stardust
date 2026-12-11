@@ -23,6 +23,8 @@ java {
     }
 }
 
+sourceSets.main.java.srcDir '../stardust-mod/src/shared/java'
+
 repositories {
     maven {
         name = 'JitPack'

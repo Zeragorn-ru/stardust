@@ -43,6 +43,7 @@ public final class StardustServerLifecycle {
     }
 
     static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+        StardustItemCustomization.register(dispatcher);
         dispatcher.register(
             Commands.literal("stardust")
                 .then(Commands.literal("refresh")
