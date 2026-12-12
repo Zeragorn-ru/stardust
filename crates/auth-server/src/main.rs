@@ -1722,7 +1722,7 @@ async fn report_crash(
         if let Some(gc_log) = req.gc_log.as_deref().filter(|text| !text.trim().is_empty()) {
             let caption = format!("Журнал GC и safepoint: краш #{log_id}, игрок «{username}»");
             if let Err(e) = state.store
-                .notify_admins_with_document(&caption, "gc-client-zgc.log", gc_log.as_bytes())
+                .notify_admins_with_document(&caption, "gc-client.log", gc_log.as_bytes())
                 .await
             {
                 tracing::warn!("[crash] вложение GC для краша #{log_id}: {e}");

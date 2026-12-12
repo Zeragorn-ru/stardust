@@ -21,7 +21,6 @@ use tauri::AppHandle;
 
 use protocol::PlayerProfile;
 
-use crate::java::JavaProvider;
 use crate::progress::{DownloadScope, Progress, Stage};
 
 const DEFAULT_VERSION: &str = "1.21.1";
@@ -323,14 +322,7 @@ pub async fn launch(
         args.push("-Dfml.earlyWindowControl=false".into());
     }
 
-    // Фиксированный heap — без этого JVM стартует с крошечной кучей и
-    // перестраивает её по мере роста, что на слабых системах вызывает
-    // длинные GC-паузы. Xms держим меньше Xmx (до 512M), чтобы ОС не
-    // резервировала весь лимит сразу.
-    let xms = memory.min(512);
-    args.push(format!("-Xms{xms}M"));
-    args.push(format!("-Xmx{memory}M"));
-    args.extend(jvm_tuning_args(java_provider, java_major));
+    args.extend(default_jvm_args(memory));
 
     // CVE-2026-114938: уязвимая сборка на CPU с AVX-512 VBMI исполняла бы
     // повреждённый ассемблерный Base64-декодер. Отключаем интринсик — это
@@ -882,39 +874,22 @@ fn jvm_proxy_args(proxy_type: &crate::commands::ProxyType) -> Vec<String> {
     args
 }
 
-pub(crate) const GC_LOG_FILE: &str = "gc-client-zgc.log";
+pub(crate) const GC_LOG_FILE: &str = "gc-client.log";
 
-/// Относительный путь: JVM пишет журнал в каталог запущенного экземпляра игры.
-fn gc_log_arg() -> String {
-    format!("-Xlog:gc*,safepoint:file={GC_LOG_FILE}:time,uptime,level,tags:filecount=3,filesize=16M")
-}
-
-fn jvm_tuning_args(provider: JavaProvider, java_major: u32) -> Vec<String> {
-    // Лаунчер требует Java 21+ (см. java::JAVA_VERSION). Distant Horizons
-    // ругается на G1 и на -XX:+DisableExplicitGC; concurrent GC (ZGC) снимает
-    // оба предупреждения, поэтому ExplicitGC не отключаем.
-    //
-    // Базовый набор общий для HotSpot/OpenJDK. Ветка по provider — точка для
-    // безопасных vendor-specific флагов без риска сломать system/custom Java.
-    let mut args = vec!["-XX:+UseZGC".to_string(), gc_log_arg()];
-
-    match provider {
-        JavaProvider::Temurin
-        | JavaProvider::Corretto
-        | JavaProvider::Microsoft
-        | JavaProvider::Zulu
-        | JavaProvider::Auto => {
-            // С JDK 24 ZGC только generational, отдельный флаг удалён.
-            if java_major < 24 {
-                args.push("-XX:+ZGenerational".to_string());
-            }
-        }
-        JavaProvider::System | JavaProvider::Custom => {
-            // Не добавляем ZGenerational для system/custom.
-        }
-    }
-
-    args
+fn default_jvm_args(memory_mb: u32) -> Vec<String> {
+    // Типичный профиль официального лаунчера: G1 и лимит из настроек,
+    // начальный размер кучи JVM выбирает сама.
+    vec![
+        format!("-Xmx{memory_mb}M"),
+        "-XX:+UnlockExperimentalVMOptions".into(),
+        "-XX:+UseG1GC".into(),
+        "-XX:G1NewSizePercent=20".into(),
+        "-XX:G1ReservePercent=20".into(),
+        "-XX:MaxGCPauseMillis=50".into(),
+        "-XX:G1HeapRegionSize=32M".into(),
+        // Диагностика StarDust: относительный путь внутри экземпляра игры.
+        format!("-Xlog:gc*,safepoint:file={GC_LOG_FILE}:time,uptime,level,tags:filecount=3,filesize=16M"),
+    ]
 }
 
 /// Отключает chat-предупреждение Better Clouds о несовместимом GPU.
@@ -3766,42 +3741,20 @@ mod tests {
     }
 
     #[test]
-    fn jvm_tuning_args_uses_zgc_without_disable_explicit_gc() {
-        for provider in [
-            JavaProvider::Temurin,
-            JavaProvider::Corretto,
-            JavaProvider::Microsoft,
-            JavaProvider::Zulu,
-            JavaProvider::Auto,
-            JavaProvider::System,
-            JavaProvider::Custom,
-        ] {
-            let args = jvm_tuning_args(provider, 21);
-            assert_eq!(
-                args.iter().filter(|arg| arg.starts_with("-Xlog:gc*")).map(String::as_str).collect::<Vec<_>>(),
-                ["-Xlog:gc*,safepoint:file=gc-client-zgc.log:time,uptime,level,tags:filecount=3,filesize=16M"]
-            );
-            assert!(
-                args.iter().any(|a| a == "-XX:+UseZGC"),
-                "expected UseZGC for {provider:?}, got {args:?}"
-            );
-            assert!(
-                !args.iter().any(|a| a.contains("DisableExplicitGC")),
-                "must not disable explicit GC for DH: {args:?}"
-            );
-            assert!(
-                !args.iter().any(|a| a == "-XX:+UseG1GC"),
-                "must not force G1: {args:?}"
-            );
-        }
-
-        let managed = jvm_tuning_args(JavaProvider::Temurin, 21);
-        assert!(managed.iter().any(|a| a == "-XX:+ZGenerational"));
-        let newer = jvm_tuning_args(JavaProvider::Auto, 25);
-        assert!(!newer.iter().any(|a| a == "-XX:+ZGenerational"));
-
-        let system = jvm_tuning_args(JavaProvider::System, 21);
-        assert!(!system.iter().any(|a| a == "-XX:+ZGenerational"));
+    fn default_jvm_args_use_g1_and_configured_heap_limit() {
+        assert_eq!(
+            default_jvm_args(6144),
+            [
+                "-Xmx6144M",
+                "-XX:+UnlockExperimentalVMOptions",
+                "-XX:+UseG1GC",
+                "-XX:G1NewSizePercent=20",
+                "-XX:G1ReservePercent=20",
+                "-XX:MaxGCPauseMillis=50",
+                "-XX:G1HeapRegionSize=32M",
+                "-Xlog:gc*,safepoint:file=gc-client.log:time,uptime,level,tags:filecount=3,filesize=16M",
+            ]
+        );
     }
 
     #[cfg(target_os = "macos")]
