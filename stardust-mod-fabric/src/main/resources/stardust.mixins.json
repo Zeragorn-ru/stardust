@@ -13,7 +13,8 @@
     "EntityPredicateAccessor",
     "PlayerAdvancementsMixin",
     "ServerPlayerAdvancementMixin",
-    "EndPortalBlockMixin"
+    "EndPortalBlockMixin",
+    "MinecartFurnaceMixin"
   ],
   "client": [
     "ClientLevelMixin"
