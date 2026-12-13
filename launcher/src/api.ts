@@ -67,8 +67,10 @@ async function getInvoke(): Promise<InvokeFn | null> {
   }
 }
 
+const FALLBACK_MEMORY_MIN_MB = 3 * 1024;
+
 const FALLBACK_SETTINGS: Settings = {
-  memoryMb: 4096,
+  memoryMb: FALLBACK_MEMORY_MIN_MB,
   downloadConcurrency: 6,
   show3dModel: true,
   proxyType: "none",
@@ -541,7 +543,7 @@ export async function setBetaUpdates(enabled: boolean): Promise<void> {
 /** Допустимый диапазон памяти JVM для текущего компьютера. */
 export async function getMemoryLimits(): Promise<MemoryLimits> {
   const invoke = await getInvoke();
-  if (!invoke) return { minMb: 4096, maxMb: 8192, totalMb: 16384 };
+  if (!invoke) return { minMb: FALLBACK_MEMORY_MIN_MB, maxMb: 8192, totalMb: 16384 };
   return invoke<MemoryLimits>("get_memory_limits");
 }
 

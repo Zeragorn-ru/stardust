@@ -128,8 +128,8 @@ fn default_true() -> bool {
     true
 }
 
-/// Минимальный heap Minecraft: четыре гигабайта.
-const MEMORY_MIN_MB: u32 = 4 * 1024;
+/// Минимальный размер кучи Minecraft для обычных игроков (МиБ).
+const MEMORY_MIN_MB: u32 = 3 * 1024;
 const MEMORY_STEP_MB: u32 = 512;
 
 #[derive(Debug, Clone, Serialize)]
@@ -509,17 +509,39 @@ impl AppState {
 
 // ---------- Настройки (персист на диск, кэш в AppState) ----------
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskSettings {
+    #[serde(flatten)]
+    settings: Settings,
+    #[serde(default)]
+    memory_minimum_migrated: bool,
+}
+
+impl DiskSettings {
+    fn migrate(&mut self) -> bool {
+        let memory_mb = self.settings.memory_mb;
+        // В старом файле 4096 МиБ неотличимы от прежнего минимума.
+        if !self.memory_minimum_migrated && memory_mb == 4 * 1024 {
+            self.settings.memory_mb = MEMORY_MIN_MB;
+        }
+        // Права текущей сессии проверяются при изменении лимита и запуске.
+        normalize_settings(&mut self.settings, true);
+        self.settings.memory_mb != memory_mb
+    }
+}
+
 pub(crate) fn read_settings(app: &AppHandle) -> Settings {
     let path = paths::settings_file(app);
-    let mut settings = match std::fs::read_to_string(&path) {
+    let mut disk: DiskSettings = match std::fs::read_to_string(&path) {
         Ok(s) => match serde_json::from_str(&s) {
-            Ok(settings) => settings,
+            Ok(disk) => disk,
             Err(e) => {
                 tracing::warn!(
                     "[settings] ошибка парсинга {}: {e}, используются значения по умолчанию",
                     path.display()
                 );
-                Settings::default()
+                return Settings::default();
             }
         },
         Err(e) => {
@@ -529,25 +551,25 @@ pub(crate) fn read_settings(app: &AppHandle) -> Settings {
                     path.display()
                 );
             }
-            Settings::default()
+            return Settings::default();
         }
     };
 
-    // При чтении сохраняем допустимый админский лимит. Права текущей
-    // сессии проверяются отдельно, перед изменением лимита и запуском игры.
-    let memory_mb = settings.memory_mb;
-    normalize_settings(&mut settings, true);
-    if settings.memory_mb != memory_mb {
-        if let Err(e) = write_settings(app, &settings) {
+    if disk.migrate() {
+        if let Err(e) = write_settings(app, &disk.settings) {
             tracing::warn!("[settings] не удалось сохранить миграцию памяти: {e}");
         }
     }
-    settings
+    disk.settings
 }
 
 fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let path = paths::settings_file(app);
-    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let disk = DiskSettings {
+        settings: settings.clone(),
+        memory_minimum_migrated: true,
+    };
+    let json = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
     std::fs::write(&path, json).map_err(|e| e.to_string())
 }
 
@@ -577,7 +599,7 @@ mod settings_tests {
                 "proxyType": proxy,
             }));
 
-            assert_eq!(settings.memory_mb, MEMORY_MIN_MB);
+            assert_eq!(settings.memory_mb, normalize_memory_mb(4096, false));
             assert_eq!(settings.download_concurrency, 6);
             assert!(!settings.show_3d_model);
             // Старый settings.json без ключей автообновления должен
@@ -670,6 +692,34 @@ mod settings_tests {
             assert_eq!(settings.java_provider, expected);
             assert_eq!(settings.java_custom_path, None);
         }
+    }
+
+    #[test]
+    fn migrates_legacy_memory_minimum_without_resetting_other_choices() {
+        for (saved_mb, expected_mb) in [
+            (4096, 3072),
+            (6144, normalize_memory_mb(6144, true)),
+            (1024, 1024),
+        ] {
+            let legacy = json!({ "memoryMb": saved_mb });
+            let mut disk: DiskSettings = serde_json::from_value(legacy).unwrap();
+            disk.migrate();
+            assert_eq!(disk.settings.memory_mb, expected_mb);
+        }
+    }
+
+    #[test]
+    fn preserves_4096_selected_after_migration() {
+        let saved = DiskSettings {
+            settings: Settings { memory_mb: 4096, ..Settings::default() },
+            memory_minimum_migrated: true,
+        };
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(json["memoryMb"], 4096);
+        assert_eq!(json["memoryMinimumMigrated"], true);
+        let mut disk: DiskSettings = serde_json::from_value(json).unwrap();
+        disk.migrate();
+        assert_eq!(disk.settings.memory_mb, normalize_memory_mb(4096, true));
     }
 
     #[test]
@@ -1880,7 +1930,9 @@ async fn save_settings(
     let previous_memory_mb = get_settings_cached(&state, &app).memory_mb;
     let below_minimum = settings.memory_mb < MEMORY_MIN_MB;
     if below_minimum && settings.memory_mb != previous_memory_mb && !can_lower_memory(&state).await {
-        return Err("Выделять меньше 4096 МБ могут только подтверждённые администраторы".into());
+        return Err(format!(
+            "Выделять меньше {MEMORY_MIN_MB} МБ могут только подтверждённые администраторы"
+        ));
     }
     normalize_settings(&mut settings, below_minimum);
     write_settings(&app, &settings)?;
