@@ -51,6 +51,7 @@ mod backup;
 mod crash_ai;
 mod external_ai;
 mod external_research;
+mod minecraft_advancements;
 mod minecraft_xp;
 mod mods;
 mod shaders_public;
@@ -6048,25 +6049,19 @@ async fn do_sync_stats(
             .await
             .is_ok()
         {
-            let xp_level = match tokio::time::timeout(
-                Duration::from_secs(5),
-                minecraft_xp::read_xp_level(&sftp, &stats_path, uuid),
-            )
-            .await
-            {
-                Ok(Ok(level)) => level,
-                Ok(Err(error)) => {
-                    tracing::warn!("[stats] не удалось прочитать уровень опыта {uuid}: {error}");
-                    None
-                }
-                Err(_) => {
-                    tracing::warn!("[stats] истекло время чтения уровня опыта {uuid}");
-                    None
-                }
-            };
+            let (xp_level, completed_advancements) = tokio::join!(
+                read_leaderboard_metric("уровень опыта", uuid, minecraft_xp::read_xp_level(&sftp, &stats_path, uuid)),
+                read_leaderboard_metric("достижения", uuid, minecraft_advancements::read_completed_count(&sftp, &stats_path, &name)),
+            );
             if let Err(error) = state
                 .store
-                .set_live_leaderboard_stats(uuid, stats.mob_kills, xp_level, stats.time_since_death_seconds)
+                .set_live_leaderboard_stats(
+                    uuid,
+                    stats.mob_kills,
+                    xp_level,
+                    stats.time_since_death_seconds,
+                    completed_advancements,
+                )
                 .await
             {
                 tracing::warn!("[stats] не удалось обновить рейтинг {uuid}: {error}");
@@ -6080,6 +6075,24 @@ async fn do_sync_stats(
         .await;
 
     Ok(updated)
+}
+
+async fn read_leaderboard_metric<T>(
+    metric: &str,
+    uuid: &str,
+    read: impl std::future::Future<Output = Result<Option<T>, String>>,
+) -> Option<T> {
+    match tokio::time::timeout(Duration::from_secs(5), read).await {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            tracing::warn!("[stats] не удалось прочитать метрику «{metric}» для {uuid}: {error}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("[stats] истекло время чтения метрики «{metric}» для {uuid}");
+            None
+        }
+    }
 }
 
 /// `POST /api/settings/sync-stats` — ручной запуск синхронизации статистики.
@@ -6525,13 +6538,14 @@ struct PublicLeaderboards {
     mob_kills: Vec<protocol::LeaderboardEntry>,
     experience_level: Vec<protocol::LeaderboardEntry>,
     time_since_death: Vec<protocol::LeaderboardEntry>,
+    completed_advancements: Vec<protocol::LeaderboardEntry>,
 }
 
 async fn public_leaderboards(
     State(state): State<Shared>,
 ) -> Result<Json<PublicLeaderboards>, ApiError> {
     let store = &state.store;
-    let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death) =
+    let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death, completed_advancements) =
         tokio::try_join!(
             store.playtime_leaderboard(10),
             store.deaths_leaderboard(10),
@@ -6540,6 +6554,7 @@ async fn public_leaderboards(
             store.mob_kills_leaderboard(10),
             store.experience_level_leaderboard(10),
             store.time_since_death_leaderboard(10),
+            store.completed_advancements_leaderboard(10),
         )
         .map_err(map_store)?;
     let to_entries = |rows: Vec<(i64, String, i64)>| {
@@ -6561,6 +6576,7 @@ async fn public_leaderboards(
         mob_kills: to_entries(mob_kills),
         experience_level: to_entries(experience_level),
         time_since_death: to_entries(time_since_death),
+        completed_advancements: to_entries(completed_advancements),
     }))
 }
 
