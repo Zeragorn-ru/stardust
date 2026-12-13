@@ -642,22 +642,32 @@ impl Store {
         self.stat_leaderboard("time_since_death_seconds", limit).await
     }
 
+    pub async fn completed_advancements_leaderboard(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(i64, String, i64)>, StoreError> {
+        self.stat_leaderboard("completed_advancements", limit).await
+    }
+
     pub async fn set_live_leaderboard_stats(
         &self,
         uuid: &str,
         mob_kills: i64,
         experience_level: Option<i32>,
         time_since_death_seconds: i64,
+        completed_advancements: Option<i64>,
     ) -> Result<(), StoreError> {
         sqlx::query(
             "UPDATE accounts SET mob_kills = $2,
                 experience_level = COALESCE($3, experience_level),
-                time_since_death_seconds = $4 WHERE uuid = $1",
+                time_since_death_seconds = $4,
+                completed_advancements = COALESCE($5, completed_advancements) WHERE uuid = $1",
         )
         .bind(normalize_uuid(uuid))
         .bind(mob_kills)
         .bind(experience_level.map(i64::from))
         .bind(time_since_death_seconds)
+        .bind(completed_advancements)
         .execute(&self.pool)
         .await?;
         Ok(())

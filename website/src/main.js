@@ -533,7 +533,7 @@ function formatLeaderboardValue(category, value) {
     return hours ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
   }
   if (category === 'experienceLevel') return `${amount.toLocaleString('ru-RU')} ур.`;
-  if (category === 'mobKills') return amount.toLocaleString('ru-RU');
+  if (category === 'mobKills' || category === 'completedAdvancements') return amount.toLocaleString('ru-RU');
   if (category === 'blocksMined') return `${amount.toLocaleString('ru-RU')} шт.`;
   if (category === 'distance') return `${Math.floor(amount / 100)} м`;
   return `${amount.toLocaleString('ru-RU')} раз`;
