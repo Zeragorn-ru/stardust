@@ -1,0 +1,4 @@
+ALTER TABLE accounts
+    ADD COLUMN mob_kills BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN experience_level BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN time_since_death_seconds BIGINT NOT NULL DEFAULT 0;

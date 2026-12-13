@@ -51,6 +51,7 @@ mod backup;
 mod crash_ai;
 mod external_ai;
 mod external_research;
+mod minecraft_xp;
 mod mods;
 mod shaders_public;
 
@@ -5872,6 +5873,8 @@ struct MinecraftStats {
     deaths: i64,
     blocks_mined: i64,
     distance_cm: i64,
+    mob_kills: i64,
+    time_since_death_seconds: i64,
 }
 
 fn sum_stat_group(value: Option<&serde_json::Value>) -> i64 {
@@ -5888,6 +5891,13 @@ fn sum_stat_group(value: Option<&serde_json::Value>) -> i64 {
 
 fn parse_minecraft_stats(json: &serde_json::Value) -> MinecraftStats {
     let custom = json.pointer("/stats/minecraft:custom");
+    let custom_counter = |key| {
+        custom
+            .and_then(|stats| stats.get(key))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0)
+            .max(0)
+    };
     let playtime_ticks = custom
         .and_then(|stats| stats.get("minecraft:play_time"))
         .or_else(|| custom.and_then(|stats| stats.get("minecraft:play_one_minute")))
@@ -5911,6 +5921,8 @@ fn parse_minecraft_stats(json: &serde_json::Value) -> MinecraftStats {
             .unwrap_or(0),
         blocks_mined: sum_stat_group(json.pointer("/stats/minecraft:mined")),
         distance_cm,
+        mob_kills: custom_counter("minecraft:mob_kills"),
+        time_since_death_seconds: custom_counter("minecraft:time_since_death") / 20,
     }
 }
 
@@ -6002,6 +6014,17 @@ async fn do_sync_stats(
         let Some(uuid) = name.strip_suffix(".json") else {
             continue;
         };
+        if uuid.len() != 36
+            || !uuid.bytes().enumerate().all(|(index, byte)| {
+                if matches!(index, 8 | 13 | 18 | 23) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            })
+        {
+            continue;
+        }
         let path = format!("{}/{}", stats_path.trim_end_matches('/'), name);
         let bytes = match sftp.read(&path).await {
             Ok(b) => b,
@@ -6025,6 +6048,29 @@ async fn do_sync_stats(
             .await
             .is_ok()
         {
+            let xp_level = match tokio::time::timeout(
+                Duration::from_secs(5),
+                minecraft_xp::read_xp_level(&sftp, &stats_path, uuid),
+            )
+            .await
+            {
+                Ok(Ok(level)) => level,
+                Ok(Err(error)) => {
+                    tracing::warn!("[stats] не удалось прочитать уровень опыта {uuid}: {error}");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!("[stats] истекло время чтения уровня опыта {uuid}");
+                    None
+                }
+            };
+            if let Err(error) = state
+                .store
+                .set_live_leaderboard_stats(uuid, stats.mob_kills, xp_level, stats.time_since_death_seconds)
+                .await
+            {
+                tracing::warn!("[stats] не удалось обновить рейтинг {uuid}: {error}");
+            }
             updated += 1;
         }
     }
@@ -6471,9 +6517,31 @@ struct GuideInput {
     published: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicLeaderboards {
+    #[serde(flatten)]
+    existing: protocol::Leaderboards,
+    mob_kills: Vec<protocol::LeaderboardEntry>,
+    experience_level: Vec<protocol::LeaderboardEntry>,
+    time_since_death: Vec<protocol::LeaderboardEntry>,
+}
+
 async fn public_leaderboards(
     State(state): State<Shared>,
-) -> Result<Json<protocol::Leaderboards>, ApiError> {
+) -> Result<Json<PublicLeaderboards>, ApiError> {
+    let store = &state.store;
+    let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death) =
+        tokio::try_join!(
+            store.playtime_leaderboard(10),
+            store.deaths_leaderboard(10),
+            store.blocks_mined_leaderboard(10),
+            store.distance_leaderboard(10),
+            store.mob_kills_leaderboard(10),
+            store.experience_level_leaderboard(10),
+            store.time_since_death_leaderboard(10),
+        )
+        .map_err(map_store)?;
     let to_entries = |rows: Vec<(i64, String, i64)>| {
         rows.into_iter()
             .map(|(rank, username, value)| protocol::LeaderboardEntry {
@@ -6483,39 +6551,16 @@ async fn public_leaderboards(
             })
             .collect()
     };
-    let playtime = to_entries(
-        state
-            .store
-            .playtime_leaderboard(10)
-            .await
-            .map_err(map_store)?,
-    );
-    let deaths = to_entries(
-        state
-            .store
-            .deaths_leaderboard(10)
-            .await
-            .map_err(map_store)?,
-    );
-    let blocks_mined = to_entries(
-        state
-            .store
-            .blocks_mined_leaderboard(10)
-            .await
-            .map_err(map_store)?,
-    );
-    let distance = to_entries(
-        state
-            .store
-            .distance_leaderboard(10)
-            .await
-            .map_err(map_store)?,
-    );
-    Ok(Json(protocol::Leaderboards {
-        playtime,
-        deaths,
-        blocks_mined,
-        distance,
+    Ok(Json(PublicLeaderboards {
+        existing: protocol::Leaderboards {
+            playtime: to_entries(playtime),
+            deaths: to_entries(deaths),
+            blocks_mined: to_entries(blocks_mined),
+            distance: to_entries(distance),
+        },
+        mob_kills: to_entries(mob_kills),
+        experience_level: to_entries(experience_level),
+        time_since_death: to_entries(time_since_death),
     }))
 }
 
@@ -7812,6 +7857,22 @@ fn map_store(e: store::StoreError) -> ApiError {
 #[cfg(test)]
 mod tests {
     use crate::{is_valid_username, render_face};
+
+    #[test]
+    fn reads_mob_kills_and_played_time_since_death() {
+        let stats = super::parse_minecraft_stats(&serde_json::json!({
+            "stats": {"minecraft:custom": {
+                "minecraft:mob_kills": 42,
+                "minecraft:time_since_death": 1239
+            }}
+        }));
+        assert_eq!(stats.mob_kills, 42);
+        assert_eq!(stats.time_since_death_seconds, 61);
+        let empty = super::parse_minecraft_stats(&serde_json::json!({}));
+        assert_eq!(empty.mob_kills, 0);
+        assert_eq!(empty.time_since_death_seconds, 0);
+    }
+
     // In-memory SFTP v3 peer: Wings заменяет цель, OpenSSH отвечает FAILURE.
     struct RenamePeer {
         files: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>>,

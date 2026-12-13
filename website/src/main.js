@@ -526,6 +526,14 @@ async function loadLeaderboards() {
 function formatLeaderboardValue(category, value) {
   const amount = Number(value || 0);
   if (category === 'playtime') return `${Math.floor(amount / 3600)} ч`;
+  if (category === 'timeSinceDeath') {
+    if (amount < 60) return `${amount} с`;
+    const hours = Math.floor(amount / 3600);
+    const minutes = Math.floor(amount / 60) % 60;
+    return hours ? `${hours} ч ${minutes} мин` : `${minutes} мин`;
+  }
+  if (category === 'experienceLevel') return `${amount.toLocaleString('ru-RU')} ур.`;
+  if (category === 'mobKills') return amount.toLocaleString('ru-RU');
   if (category === 'blocksMined') return `${amount.toLocaleString('ru-RU')} шт.`;
   if (category === 'distance') return `${Math.floor(amount / 100)} м`;
   return `${amount.toLocaleString('ru-RU')} раз`;

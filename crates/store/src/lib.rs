@@ -621,6 +621,48 @@ impl Store {
         self.stat_leaderboard("distance_cm", limit).await
     }
 
+    pub async fn mob_kills_leaderboard(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(i64, String, i64)>, StoreError> {
+        self.stat_leaderboard("mob_kills", limit).await
+    }
+
+    pub async fn experience_level_leaderboard(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(i64, String, i64)>, StoreError> {
+        self.stat_leaderboard("experience_level", limit).await
+    }
+
+    pub async fn time_since_death_leaderboard(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<(i64, String, i64)>, StoreError> {
+        self.stat_leaderboard("time_since_death_seconds", limit).await
+    }
+
+    pub async fn set_live_leaderboard_stats(
+        &self,
+        uuid: &str,
+        mob_kills: i64,
+        experience_level: Option<i32>,
+        time_since_death_seconds: i64,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE accounts SET mob_kills = $2,
+                experience_level = COALESCE($3, experience_level),
+                time_since_death_seconds = $4 WHERE uuid = $1",
+        )
+        .bind(normalize_uuid(uuid))
+        .bind(mob_kills)
+        .bind(experience_level.map(i64::from))
+        .bind(time_since_death_seconds)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn stat_leaderboard(
         &self,
         column: &str,
