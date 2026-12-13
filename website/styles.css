@@ -493,8 +493,7 @@ body::before {
 .guide-card--lead h3 { font-size: clamp(1.4rem, 2.6vw, 2rem); max-width: 22ch; }
 
 /* Рейтинг */
-.board-tabs { display: flex; gap: 6px; padding: 14px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
-.board-tabs::-webkit-scrollbar { display: none; }
+.board-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px; border-bottom: 1px solid var(--line); }
 .board-tab { flex-shrink: 0; padding: 10px 18px; color: var(--muted); border: 0; border-radius: 999px; background: transparent; font-size: .92rem; font-weight: 600; cursor: pointer; transition: color .15s var(--ease), background .15s var(--ease); }
 .board-tab:hover { color: var(--ink); background: rgba(172, 163, 227, .1); }
 .board-tab[aria-selected="true"] { color: #14110a; background: var(--lav); }
