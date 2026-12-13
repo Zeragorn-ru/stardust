@@ -1,4 +1,4 @@
-//! Подсчёт завершённых достижений из сохранения игрока.
+//! Подсчёт завершённых сверхвызовов из сохранения игрока.
 
 use russh_sftp::{client::SftpSession, protocol::StatusCode};
 use serde_json::Value;
@@ -6,8 +6,54 @@ use tokio::io::AsyncReadExt;
 
 const MAX_PROGRESS_BYTES: u64 = 8 * 1024 * 1024;
 
+// Категория tier:"super_challenge" из функций наград BlazeandCave (Fabric 26.2).
+// Ветка challenges/ содержит также корень и скрытый Farlander, а один
+// сверхвызов использует ванильный ID. Поэтому проверяем точный список ID.
+const SUPER_CHALLENGES: &[&str] = &[
+    "blazeandcave:challenges/a_million_blocks_away",
+    "blazeandcave:challenges/abyss_lord",
+    "blazeandcave:challenges/ad_astra",
+    "blazeandcave:challenges/all_the_blocks",
+    "blazeandcave:challenges/all_the_items",
+    "blazeandcave:challenges/at_the_rim_of_the_sky",
+    "blazeandcave:challenges/biological_warfare",
+    "blazeandcave:challenges/constellation",
+    "blazeandcave:challenges/creepergeddon",
+    "blazeandcave:challenges/death_from_all",
+    "blazeandcave:challenges/dragon_army",
+    "blazeandcave:challenges/dragon_vs_dragon_ii_electric_boogaloo",
+    "blazeandcave:challenges/dragon_vs_wither_the_pre_sequel",
+    "blazeandcave:challenges/endergeddon",
+    "blazeandcave:challenges/explorer_of_worlds",
+    "blazeandcave:challenges/global_vaccination",
+    "blazeandcave:challenges/hearts_of_the_stack",
+    "blazeandcave:challenges/highway_to_hell",
+    "blazeandcave:challenges/i_am_loot",
+    "blazeandcave:challenges/im_in_space",
+    "blazeandcave:challenges/immortal",
+    "blazeandcave:challenges/lets_take_it_up_a_notch",
+    "blazeandcave:challenges/nuclear_fusion",
+    "blazeandcave:challenges/overwarden",
+    "blazeandcave:challenges/poglin",
+    "blazeandcave:challenges/potion_master",
+    "blazeandcave:challenges/riddle_me_this",
+    "blazeandcave:challenges/rise_of_the_skeletons",
+    "blazeandcave:challenges/stack_all_the_blocks",
+    "blazeandcave:challenges/stack_all_the_items",
+    "blazeandcave:challenges/stockbroker",
+    "blazeandcave:challenges/telescopic",
+    "blazeandcave:challenges/the_devils_distance",
+    "blazeandcave:challenges/the_perfect_run",
+    "blazeandcave:challenges/the_world_is_ending",
+    "blazeandcave:challenges/ultimate_enchanter",
+    "blazeandcave:challenges/warlock",
+    "blazeandcave:challenges/were_in_the_endgame_now",
+    "blazeandcave:challenges/zombie_apocalypse",
+    "minecraft:nether/all_effects",
+];
+
 /// `file_name` — проверенное имя файла статистики `<uuid>.json`.
-pub(crate) async fn read_completed_count(
+pub(crate) async fn read_super_challenge_count(
     sftp: &SftpSession,
     stats_path: &str,
     file_name: &str,
@@ -31,7 +77,7 @@ pub(crate) async fn read_completed_count(
         return Err(format!("файл {path} превышает допустимый размер"));
     }
     tokio::task::spawn_blocking(move || {
-        count_completed(&bytes)
+        count_super_challenges(&bytes)
             .map(Some)
             .map_err(|error| format!("разбор {path}: {error}"))
     })
@@ -52,14 +98,16 @@ fn progress_path(stats_path: &str, file_name: &str) -> Result<String, String> {
     Ok(format!("{prefix}advancements/{file_name}"))
 }
 
-fn count_completed(bytes: &[u8]) -> Result<i64, serde_json::Error> {
+fn count_super_challenges(bytes: &[u8]) -> Result<i64, serde_json::Error> {
     let entries: serde_json::Map<String, Value> = serde_json::from_slice(bytes)?;
-    Ok(entries
+    Ok(SUPER_CHALLENGES
         .iter()
-        .filter(|(id, progress)| {
-            id.split_once(':')
-                .is_some_and(|(_, path)| !path.starts_with("recipes/"))
-                && progress.get("done").and_then(Value::as_bool) == Some(true)
+        .filter(|&&id| {
+            entries
+                .get(id)
+                .and_then(|progress| progress.get("done"))
+                .and_then(Value::as_bool)
+                == Some(true)
         })
         .count() as i64)
 }
@@ -85,25 +133,26 @@ mod tests {
     }
 
     #[test]
-    fn counts_only_completed_non_recipe_advancements() {
+    fn counts_only_completed_super_challenges() {
         assert_eq!(
-            count_completed(
+            count_super_challenges(
                 br#"{
-            "DataVersion": 1,
-            "minecraft:story/mine_stone": {"done": true},
-            "blazeandcave:biomes/cold_feet": {"done": true},
-            "mod:progression/root": {"done": true},
-            "minecraft:recipes/decorations/crafting_table": {"done": true},
-            "mod:recipes/something": {"done": true},
-            "minecraft:adventure/kill_all_mobs": {"done": false},
-            "mod:started": {"criteria": {"a": "timestamp"}}
-        }"#
+                "DataVersion": 1,
+                "blazeandcave:challenges/immortal": {"done": true},
+                "minecraft:nether/all_effects": {"done": true},
+                "blazeandcave:challenges/root": {"done": true},
+                "blazeandcave:challenges/farlander": {"done": true},
+                "blazeandcave:challenges/other": {"done": true},
+                "blazeandcave:building/insomniac": {"done": true},
+                "minecraft:recipes/decorations/crafting_table": {"done": true},
+                "blazeandcave:challenges/warlock": {"done": false}
+            }"#
             )
             .unwrap(),
-            3
+            2
         );
-        assert_eq!(count_completed(br#"{"DataVersion": 1}"#).unwrap(), 0);
-        assert!(count_completed(b"{").is_err());
-        assert!(count_completed(b"[]").is_err());
+        assert_eq!(count_super_challenges(br#"{"DataVersion": 1}"#).unwrap(), 0);
+        assert!(count_super_challenges(b"{").is_err());
+        assert!(count_super_challenges(b"[]").is_err());
     }
 }

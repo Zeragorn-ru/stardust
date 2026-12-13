@@ -6049,9 +6049,9 @@ async fn do_sync_stats(
             .await
             .is_ok()
         {
-            let (xp_level, completed_advancements) = tokio::join!(
+            let (xp_level, completed_super_challenges) = tokio::join!(
                 read_leaderboard_metric("уровень опыта", uuid, minecraft_xp::read_xp_level(&sftp, &stats_path, uuid)),
-                read_leaderboard_metric("достижения", uuid, minecraft_advancements::read_completed_count(&sftp, &stats_path, &name)),
+                read_leaderboard_metric("сверхвызовы", uuid, minecraft_advancements::read_super_challenge_count(&sftp, &stats_path, &name)),
             );
             if let Err(error) = state
                 .store
@@ -6060,7 +6060,7 @@ async fn do_sync_stats(
                     stats.mob_kills,
                     xp_level,
                     stats.time_since_death_seconds,
-                    completed_advancements,
+                    completed_super_challenges,
                 )
                 .await
             {
@@ -6538,14 +6538,14 @@ struct PublicLeaderboards {
     mob_kills: Vec<protocol::LeaderboardEntry>,
     experience_level: Vec<protocol::LeaderboardEntry>,
     time_since_death: Vec<protocol::LeaderboardEntry>,
-    completed_advancements: Vec<protocol::LeaderboardEntry>,
+    completed_super_challenges: Vec<protocol::LeaderboardEntry>,
 }
 
 async fn public_leaderboards(
     State(state): State<Shared>,
 ) -> Result<Json<PublicLeaderboards>, ApiError> {
     let store = &state.store;
-    let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death, completed_advancements) =
+    let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death, completed_super_challenges) =
         tokio::try_join!(
             store.playtime_leaderboard(10),
             store.deaths_leaderboard(10),
@@ -6554,7 +6554,7 @@ async fn public_leaderboards(
             store.mob_kills_leaderboard(10),
             store.experience_level_leaderboard(10),
             store.time_since_death_leaderboard(10),
-            store.completed_advancements_leaderboard(10),
+            store.completed_super_challenges_leaderboard(10),
         )
         .map_err(map_store)?;
     let to_entries = |rows: Vec<(i64, String, i64)>| {
@@ -6576,7 +6576,7 @@ async fn public_leaderboards(
         mob_kills: to_entries(mob_kills),
         experience_level: to_entries(experience_level),
         time_since_death: to_entries(time_since_death),
-        completed_advancements: to_entries(completed_advancements),
+        completed_super_challenges: to_entries(completed_super_challenges),
     }))
 }
 
