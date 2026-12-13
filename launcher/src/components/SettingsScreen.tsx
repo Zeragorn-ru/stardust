@@ -289,6 +289,11 @@ export default function SettingsScreen({
     };
   }, [section]);
 
+  const savedMemoryMb = settings?.memoryMb ?? 0;
+  const minMemoryMb = memoryLimits?.minMb ?? savedMemoryMb;
+  const maxMemoryMb = memoryLimits?.maxMb ?? savedMemoryMb;
+  const memoryMb = Math.min(maxMemoryMb, Math.max(minMemoryMb, savedMemoryMb));
+
   // Проверка изменений для автосохранения.
   const isDirty =
     settings != null &&
@@ -907,38 +912,36 @@ export default function SettingsScreen({
 
             {section === "game" && <div className="field stagger-item">
               <span>
-                Память для Minecraft: <strong>{settings.memoryMb} МБ</strong>
+                Память для Minecraft: <strong>{memoryMb} МБ</strong>
               </span>
-              <span className="muted field__desc">
-                От 4096 МБ до 75% физической памяти этого компьютера
-                {memoryLimits?.totalMb ? ` (${memoryLimits.totalMb} МБ всего)` : ""}.
-              </span>
+              {memoryLimits && (
+                <span className="muted field__desc">
+                  От {minMemoryMb} до {maxMemoryMb} МБ
+                  {memoryLimits.totalMb ? ` (${memoryLimits.totalMb} МБ всего)` : ""}.
+                </span>
+              )}
               <div className="range-row">
                 <button
                   type="button"
                   className="btn btn--stepper"
                   aria-label="Уменьшить память"
-                  disabled={!memoryLimits || settings.memoryMb <= memoryLimits.minMb}
-                  onClick={() => memoryLimits && setSettings({
+                  disabled={!memoryLimits || memoryMb <= minMemoryMb}
+                  onClick={() => setSettings({
                     ...settings,
-                    memoryMb: Math.max(memoryLimits.minMb, settings.memoryMb - MEM_STEP),
+                    memoryMb: Math.max(minMemoryMb, memoryMb - MEM_STEP),
                   })}
                 >−</button>
                 <input
                   type="range"
                   aria-label="Память для Minecraft"
-                  aria-valuetext={`${settings.memoryMb} МБ`}
-                  min={memoryLimits?.minMb ?? settings.memoryMb}
-                  max={memoryLimits?.maxMb ?? settings.memoryMb}
+                  aria-valuetext={`${memoryMb} МБ`}
+                  min={minMemoryMb}
+                  max={maxMemoryMb}
                   step={MEM_STEP}
                   disabled={!memoryLimits}
-                  value={settings.memoryMb}
+                  value={memoryMb}
                   style={{
-                    "--fill": `${rangeFillPct(
-                      settings.memoryMb,
-                      memoryLimits?.minMb ?? settings.memoryMb,
-                      memoryLimits?.maxMb ?? settings.memoryMb,
-                    )}%`,
+                    "--fill": `${rangeFillPct(memoryMb, minMemoryMb, maxMemoryMb)}%`,
                   } as CSSProperties}
                   onChange={(e) =>
                     setSettings({ ...settings, memoryMb: Number(e.target.value) })
@@ -948,10 +951,10 @@ export default function SettingsScreen({
                   type="button"
                   className="btn btn--stepper"
                   aria-label="Увеличить память"
-                  disabled={!memoryLimits || settings.memoryMb >= memoryLimits.maxMb}
-                  onClick={() => memoryLimits && setSettings({
+                  disabled={!memoryLimits || memoryMb >= maxMemoryMb}
+                  onClick={() => setSettings({
                     ...settings,
-                    memoryMb: Math.min(memoryLimits.maxMb, settings.memoryMb + MEM_STEP),
+                    memoryMb: Math.min(maxMemoryMb, memoryMb + MEM_STEP),
                   })}
                 >+</button>
               </div>

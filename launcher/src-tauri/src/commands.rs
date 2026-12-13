@@ -140,9 +140,6 @@ pub struct MemoryLimits {
     pub total_mb: u32,
 }
 
-/// Возвращает безопасный диапазон heap: от 4 ГиБ до 75% физической RAM.
-/// На ПК с менее чем 8 ГиБ возвращает фиксированные 4 ГиБ: это соответствует
-/// минимальным требованиям сборки, хотя ОС может испытывать нехватку памяти.
 /// Общий объём RAM (МБ). `new_all()` сканирует процессы/диски/сети и стоит
 /// сотни мс — и звался из sync-команд на главном потоке. Кэшируем в OnceLock
 /// и обновляем только память.
@@ -156,18 +153,18 @@ fn total_ram_mb() -> u64 {
     })
 }
 
-pub fn memory_limits() -> MemoryLimits {
+fn memory_limits(is_admin: bool) -> MemoryLimits {
     let total_mb = total_ram_mb().min(u32::MAX as u64) as u32;
     let three_quarters_mb = total_mb.saturating_mul(3) / 4;
     MemoryLimits {
-        min_mb: MEMORY_MIN_MB,
+        min_mb: if is_admin { MEMORY_STEP_MB } else { MEMORY_MIN_MB },
         max_mb: three_quarters_mb.max(MEMORY_MIN_MB),
         total_mb,
     }
 }
 
-fn normalize_memory_mb(memory_mb: u32) -> u32 {
-    let limits = memory_limits();
+fn normalize_memory_mb(memory_mb: u32, is_admin: bool) -> u32 {
+    let limits = memory_limits(is_admin);
     memory_mb
         .max(limits.min_mb)
         .min(limits.max_mb)
@@ -176,32 +173,20 @@ fn normalize_memory_mb(memory_mb: u32) -> u32 {
         .min(limits.max_mb)
 }
 
-fn normalize_settings(settings: &mut Settings) -> bool {
-    let memory_mb = normalize_memory_mb(settings.memory_mb);
-    let memory_changed = settings.memory_mb != memory_mb;
-    if memory_changed {
-        settings.memory_mb = memory_mb;
-    }
+fn normalize_settings(settings: &mut Settings, is_admin: bool) {
+    settings.memory_mb = normalize_memory_mb(settings.memory_mb, is_admin);
     // Кастомный акцент валиден только при accent = custom и только в hex.
-    let custom = if settings.accent == Accent::Custom {
+    settings.custom_accent = if settings.accent == Accent::Custom {
         settings.custom_accent.as_deref().and_then(normalize_custom_accent)
     } else {
         None
     };
-    let accent_changed = settings.custom_accent != custom;
-    settings.custom_accent = custom;
-    memory_changed || accent_changed
-}
-
-fn normalized_settings(mut settings: Settings) -> Settings {
-    normalize_settings(&mut settings);
-    settings
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            memory_mb: normalize_memory_mb(MEMORY_MIN_MB),
+            memory_mb: MEMORY_MIN_MB,
             download_concurrency: default_concurrency(),
             show_3d_model: true,
             proxy_type: ProxyType::default(),
@@ -548,11 +533,11 @@ pub(crate) fn read_settings(app: &AppHandle) -> Settings {
         }
     };
 
-    // Миграция старых конфигураций: все значения ниже 4 ГиБ поднимаем до
-    // минимума, а слишком большие ограничиваем 75% RAM текущего компьютера.
-    let normalized = normalized_settings(settings.clone());
-    if normalized.memory_mb != settings.memory_mb {
-        settings = normalized;
+    // При чтении сохраняем допустимый админский лимит. Права текущей
+    // сессии проверяются отдельно, перед изменением лимита и запуском игры.
+    let memory_mb = settings.memory_mb;
+    normalize_settings(&mut settings, true);
+    if settings.memory_mb != memory_mb {
         if let Err(e) = write_settings(app, &settings) {
             tracing::warn!("[settings] не удалось сохранить миграцию памяти: {e}");
         }
@@ -572,7 +557,9 @@ mod settings_tests {
     use serde_json::json;
 
     fn parse(json: serde_json::Value) -> Settings {
-        normalized_settings(serde_json::from_value(json).expect("settings json must deserialize"))
+        let mut settings = serde_json::from_value(json).expect("settings json must deserialize");
+        normalize_settings(&mut settings, false);
+        settings
     }
 
     #[test]
@@ -686,8 +673,18 @@ mod settings_tests {
     }
 
     #[test]
+    fn preserves_lower_memory_limit_for_admins_only() {
+        let mut settings = Settings { memory_mb: 1024, ..Settings::default() };
+        normalize_settings(&mut settings, true);
+        assert_eq!(settings.memory_mb, 1024);
+        assert_eq!(normalize_memory_mb(settings.memory_mb, false), MEMORY_MIN_MB);
+        assert_eq!(normalize_memory_mb(0, true), MEMORY_STEP_MB);
+        assert_eq!(memory_limits(true).max_mb, memory_limits(false).max_mb);
+    }
+
+    #[test]
     fn clamps_memory_to_minimum_and_three_quarters_of_ram() {
-        let limits = memory_limits();
+        let limits = memory_limits(false);
         let below_min = parse(json!({
             "memoryMb": 1024,
             "downloadConcurrency": 4,
@@ -1880,7 +1877,12 @@ async fn save_settings(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<(), String> {
-    normalize_settings(&mut settings);
+    let previous_memory_mb = get_settings_cached(&state, &app).memory_mb;
+    let below_minimum = settings.memory_mb < MEMORY_MIN_MB;
+    if below_minimum && settings.memory_mb != previous_memory_mb && !can_lower_memory(&state).await {
+        return Err("Выделять меньше 4096 МБ могут только подтверждённые администраторы".into());
+    }
+    normalize_settings(&mut settings, below_minimum);
     write_settings(&app, &settings)?;
     *state.http.lock().unwrap() = create_http_client(&settings.proxy_type);
     *state.settings.lock().unwrap() = Some(settings);
@@ -1888,8 +1890,22 @@ async fn save_settings(
 }
 
 #[tauri::command]
-async fn get_memory_limits() -> MemoryLimits {
-    memory_limits()
+async fn get_memory_limits(state: State<'_, AppState>) -> Result<MemoryLimits, String> {
+    Ok(memory_limits(can_lower_memory(&state).await))
+}
+
+async fn can_lower_memory(state: &State<'_, AppState>) -> bool {
+    let Ok((_, token)) = current_session(state) else {
+        return false;
+    };
+    launch_account_is_admin(&state.http(), &token).await.unwrap_or(false)
+}
+
+async fn launch_account_is_admin(client: &reqwest::Client, token: &str) -> Result<bool, String> {
+    let account = tokio::time::timeout(Duration::from_secs(5), backend::account_info(client, token))
+        .await
+        .map_err(|_| "Сервер не ответил вовремя".to_string())??;
+    Ok(account.is_admin)
 }
 
 /// Включить/выключить автообновление лаунчера.
@@ -3132,14 +3148,20 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
         .clone()
         .ok_or_else(|| "Сессия не найдена, войдите снова".to_string())?;
     let settings = get_settings_cached(&state, &app);
-    if settings.skip_build_check {
-        let account = backend::account_info(&state.http(), &token)
+    let is_admin = if settings.skip_build_check {
+        let is_admin = launch_account_is_admin(&state.http(), &token)
             .await
             .map_err(|e| format!("Не удалось проверить права администратора: {e}"))?;
-        if !account.is_admin {
+        if !is_admin {
             return Err("Режим запуска без модов доступен только администраторам".into());
         }
-    }
+        is_admin
+    } else if settings.memory_mb < MEMORY_MIN_MB {
+        launch_account_is_admin(&state.http(), &token).await.unwrap_or(false)
+    } else {
+        false
+    };
+    let memory_mb = normalize_memory_mb(settings.memory_mb, is_admin);
 
     // Единая политика сторонних файлов: общий allowlist/block rules и
     // per-player запрет приходят одним ответом auth-server по токену
@@ -3156,7 +3178,7 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
         &state.http(),
         minecraft::LaunchOptions {
             data_dir: paths::data_dir(&app),
-            settings_memory_mb: normalize_memory_mb(settings.memory_mb),
+            settings_memory_mb: memory_mb,
             download_concurrency: settings.download_concurrency as usize,
             java_provider: settings.java_provider,
             java_custom_path: settings.java_custom_path.clone(),
@@ -3327,7 +3349,7 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                 // JVM-лог нативного краша. Сбор дешёвый и не падает сам:
                 // любая ошибка здесь не должна мешать отправить репорт.
                 let environment =
-                    collect_crash_environment(&app_handle, launched_manifest.as_ref());
+                    collect_crash_environment(&app_handle, launched_manifest.as_ref(), memory_mb);
                 let mods = collect_mod_names(&game_dir);
                 let jvm_log = collect_jvm_log(&game_dir, session_start);
                 let gc_log = collect_gc_log(&game_dir, session_start);
@@ -3399,9 +3421,9 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
 fn collect_crash_environment(
     app: &tauri::AppHandle,
     manifest: Option<&protocol::Manifest>,
+    memory_mb: u32,
 ) -> serde_json::Value {
     let data_dir = paths::data_dir(app);
-    let settings = get_settings_cached(&app.state::<AppState>(), app);
 
     // Java: первая установленная (управляемый runtime → системная), без
     // скачивания. Версия уже спрошена java -version при установке.
@@ -3435,7 +3457,7 @@ fn collect_crash_environment(
     }
     env.insert(
         "memoryAllocatedMb".into(),
-        serde_json::json!(settings.memory_mb),
+        serde_json::json!(memory_mb),
     );
     env.insert("memoryTotalMb".into(), serde_json::json!(total_ram_mb()));
     serde_json::Value::Object(env)
