@@ -6544,17 +6544,18 @@ struct PublicLeaderboards {
 async fn public_leaderboards(
     State(state): State<Shared>,
 ) -> Result<Json<PublicLeaderboards>, ApiError> {
+    const LIMIT: i64 = 20;
     let store = &state.store;
     let (playtime, deaths, blocks_mined, distance, mob_kills, experience_level, time_since_death, completed_super_challenges) =
         tokio::try_join!(
-            store.playtime_leaderboard(10),
-            store.deaths_leaderboard(10),
-            store.blocks_mined_leaderboard(10),
-            store.distance_leaderboard(10),
-            store.mob_kills_leaderboard(10),
-            store.experience_level_leaderboard(10),
-            store.time_since_death_leaderboard(10),
-            store.completed_super_challenges_leaderboard(10),
+            store.playtime_leaderboard(LIMIT),
+            store.deaths_leaderboard(LIMIT),
+            store.blocks_mined_leaderboard(LIMIT),
+            store.distance_leaderboard(LIMIT),
+            store.mob_kills_leaderboard(LIMIT),
+            store.experience_level_leaderboard(LIMIT),
+            store.time_since_death_leaderboard(LIMIT),
+            store.completed_super_challenges_leaderboard(LIMIT),
         )
         .map_err(map_store)?;
     let to_entries = |rows: Vec<(i64, String, i64)>| {
