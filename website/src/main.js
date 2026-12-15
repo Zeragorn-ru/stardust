@@ -507,7 +507,7 @@ async function loadLeaderboards() {
     const data = await fetchJson(`${adminBase}/public/leaderboards`);
     targets.forEach((target) => {
       const category = target.dataset.leaderboard;
-      const rows = (data[category] || []).slice(0, 10);
+      const rows = data[category] || [];
       if (!rows.length) { settle(target, '<p class="muted">Пока недостаточно данных.</p>'); return; }
       const max = Math.max(...rows.map((entry) => Number(entry.value) || 0), 1);
       settle(target, rows.map((entry, index) => {
