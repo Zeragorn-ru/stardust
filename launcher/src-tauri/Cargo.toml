@@ -21,6 +21,7 @@ uuid = { workspace = true }
 protocol = { path = "../../crates/protocol" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "socks", "system-proxy"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+png = "0.18"
 tar = "0.4"
 flate2 = "1"
 futures-util = "0.3"

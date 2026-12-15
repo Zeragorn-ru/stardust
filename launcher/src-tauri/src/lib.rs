@@ -5,6 +5,7 @@ mod backend;
 mod cancel;
 mod commands;
 mod fsutil;
+mod game_font;
 mod game_guard;
 mod java;
 #[cfg(target_os = "macos")]

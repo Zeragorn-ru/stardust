@@ -594,7 +594,7 @@ fn scan_external_packs(
     reports
 }
 
-fn resolve_minecraft_version(
+pub(crate) fn resolve_minecraft_version(
     manifest: Option<&protocol::Manifest>,
     fallback: Option<&str>,
 ) -> Result<String, String> {

@@ -616,7 +616,7 @@ button,
 }
 
 /* Во время exit-перехода замораживаем ВСЕ дочерние анимации,
-   чтобы кнопка «Играть» (playPulse, sheen) не мерцала при сдвиге. */
+   чтобы кнопка «Играть» не мерцала при сдвиге. */
 .screen-exit-left *,
 .screen-exit-left *::before,
 .screen-exit-left *::after,
@@ -995,26 +995,8 @@ button,
 .btn--play:active:not(:disabled) {
     transform: scale(0.96);
 }
-/* Мягкое «дыхание» свечения, пока кнопка готова к запуску. */
-.btn--play:not(:disabled) {
-    animation: playPulse 3.2s ease-in-out infinite;
-}
-/* На наведении отдаём приоритет hover-тени, чтобы не было конфликта. */
-.btn--play:hover:not(:disabled) {
-    animation-play-state: paused;
-}
-
-@keyframes playPulse {
-    0%,
-    100% {
-        box-shadow: 0 12px 36px -20px rgba(16, 185, 129, 0.7);
-    }
-    50% {
-        box-shadow: 0 14px 44px -16px rgba(16, 185, 129, 0.95);
-    }
-}
-/* Световой блик пробегает по кнопке */
-.btn--play::after {
+/* Однократный блик при наведении, без постоянной перерисовки в простое. */
+.btn--play:hover:not(:disabled)::after {
     pointer-events: none;
     content: "";
     position: absolute;
@@ -1029,7 +1011,10 @@ button,
         transparent
     );
     transform: skewX(-20deg);
-    animation: sheen 3.5s ease-in-out infinite;
+    animation: sheen 0.85s ease-out both;
+}
+:root[data-motion="off"] .btn--play::after {
+    animation: none;
 }
 
 /* Кнопка «Попробовать снова» при ошибке — компактная, без зелёного. */
@@ -1053,12 +1038,8 @@ button,
 }
 
 @keyframes sheen {
-    0%,
-    60% {
-        left: -60%;
-    }
-    100% {
-        left: 130%;
+    to {
+        transform: translateX(560%) skewX(-20deg);
     }
 }
 
@@ -1664,8 +1645,7 @@ button,
     position: relative;
 }
 
-/* Светящаяся «платформа» под 3D-моделью — мягкое эллиптическое свечение,
-   которое чуть пульсирует, придавая модели ощущение, что она парит. */
+/* Статичное свечение под 3D-моделью не бодрит композитор в простое. */
 .hero__skin::before {
     content: "";
     position: absolute;
@@ -1682,20 +1662,8 @@ button,
     );
     filter: blur(8px);
     z-index: 0;
-    animation: platformGlow 4s ease-in-out infinite;
+    opacity: 0.7;
     pointer-events: none;
-}
-
-@keyframes platformGlow {
-    0%,
-    100% {
-        opacity: 0.55;
-        transform: translateX(-50%) scale(1);
-    }
-    50% {
-        opacity: 0.85;
-        transform: translateX(-50%) scale(1.08);
-    }
 }
 
 .skin-viewer-3d {
@@ -1703,22 +1671,10 @@ button,
     filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.5));
     position: relative;
     z-index: 1;
-    animation: skinFloat 5s ease-in-out infinite;
-}
-
-@keyframes skinFloat {
-    0%,
-    100% {
-        transform: translateY(0);
-    }
-    50% {
-        transform: translateY(-6px);
-    }
 }
 
 .skin-viewer-3d:active {
     cursor: grabbing;
-    animation-play-state: paused;
 }
 
 .hero__skin-btn {
@@ -5203,11 +5159,20 @@ button.info-card__path--link:hover:not(:disabled) {
     line-height: 1.1;
 }
 
+.minecraft-nick__pixels {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+}
+
 /* Отдельный отступ сохраняется и для текстовых бейджей. */
 .minecraft-nick__badge-wrap {
     display: inline-flex;
     flex-shrink: 0;
     margin-right: 2px;
+}
+.minecraft-nick__badge {
     filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.55));
 }
 .minecraft-nick__badge.mc-emoji {

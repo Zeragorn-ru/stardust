@@ -1,19 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import type { BanInfo, OptionalMod, PlayerProfile, PlayerStats, Progress, Settings } from "../types";
-import { accountInfo, abortBuild, currentProfile, getNewsHighlight, getSettings, getStats, getPlayerSkin, listOptionalMods, onStatsUpdated, openExternal, playGame, markNewsSeen, totalModCount, type CrashAiVerdict } from "../api";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { BanInfo, PlayerProfile, PlayerStats, Progress, Settings } from "../types";
+import { accountInfo, abortBuild, currentProfile, getBuildSummary, getNewsHighlight, getSettings, getStats, getPlayerSkin, onStatsUpdated, openExternal, playGame, markNewsSeen, type BuildSummary, type CrashAiVerdict } from "../api";
 import { formatBytes } from "../format";
 import { escapeRecentlyConsumed } from "../escapeGuard";
 import { useDelayedUnmount } from "../useDelayedUnmount";
 import { hasUnviewedNew } from "../whatsNew";
 import { useSkin } from "../skin";
 import FaceAvatar from "./FaceAvatar";
-import SkinViewer3D from "./SkinViewer3D";
-import CustomizeModal from "./CustomizeModal";
-import BuildModal, { type BuildTab } from "./BuildModal";
+import type { BuildTab } from "./BuildModal";
 import CrashVerdictBody, { SEVERITY_LABELS } from "./CrashVerdictBody";
 import MinecraftNickname from "./MinecraftNickname";
 import McText from "./McText";
 import { SvgIcon, ICONS } from "./SvgIcon";
+
+const SkinViewer3D = lazy(() => import("./SkinViewer3D"));
+const CustomizeModal = lazy(() => import("./CustomizeModal"));
+const BuildModal = lazy(() => import("./BuildModal"));
 
 // Сохраняем ID между переходами на экран настроек и обратно.
 let activeLaunchId: string | null = null;
@@ -137,11 +139,7 @@ export default function MainScreen({
   // Exit-анимация экрана сборки: DOM удерживается на время закрытия,
   // класс --closing успевает отыграть (тот же паттерн, что у кастомизации).
   const buildModal = useDelayedUnmount(buildOpen);
-  // Список модов сборки: на карточке «Опциональных: X из Y» — из него.
-  const [mods, setMods] = useState<OptionalMod[] | null>(null);
-  // Общее число модов сборки (все kind == Mod из манифеста, включая
-  // обязательные): listOptionalMods отдаёт только тумблеры/профили.
-  const [totalMods, setTotalMods] = useState<number | null>(null);
+  const [buildSummary, setBuildSummary] = useState<BuildSummary | null>(null);
 
   const playLockRef = useRef(false);
 
@@ -182,26 +180,16 @@ export default function MainScreen({
       const seen = profile.newsSeenAt || localStorage.getItem("launcher.news.seen");
       setNewsUnread(Boolean(highlight.latestUpdatedAt && seen !== highlight.latestUpdatedAt));
     }).catch(() => undefined);
-    listOptionalMods()
-      .then(setMods)
-      .catch(() => setMods(null));
-    totalModCount()
-      .then(setTotalMods)
-      .catch(() => setTotalMods(null));
   }, []);
 
-  // После закрытия сборки перечитываем моды: тумблеры внутри могли
-  // поменять включённость — карточка должна показать актуальное число.
-  const wasBuildOpenRef = useRef(false);
+  // При входе и после закрытия сборки обновляем только счётчики карточки.
   useEffect(() => {
-    if (buildOpen) {
-      wasBuildOpenRef.current = true;
-      return;
-    }
-    if (!wasBuildOpenRef.current) return;
-    wasBuildOpenRef.current = false;
-    listOptionalMods().then(setMods).catch(() => undefined);
-    totalModCount().then(setTotalMods).catch(() => undefined);
+    if (buildOpen) return;
+    let active = true;
+    getBuildSummary().then((summary) => {
+      if (active) setBuildSummary(summary);
+    }).catch(() => undefined);
+    return () => { active = false; };
   }, [buildOpen]);
 
   useEffect(() => {
@@ -368,17 +356,21 @@ export default function MainScreen({
       <section className="main__hero stagger">
         <div className="hero__skin stagger-item">
           {settings?.show3dModel !== false ? (
-            <SkinViewer3D
-              dataUrl={skin.dataUrl}
-              model={skin.model}
-              capeUrl={skin.capeUrl}
-              width={240}
-              height={340}
-              // Модалка кастомизации рендерит свой WebGL-вьюер — hero-контекст
-              // на это время ставим на паузу: минус один живой WebGL-контекст
-              // и постоянный рендер-цикл.
-              visible={windowFocused && !running && !skinOpen}
-            />
+            running || customizeModal.shouldRender ? (
+              // Во время игры или кастомизации освобождаем буферы и текстуры hero.
+              <div style={{ width: 240, height: 340 }} aria-hidden="true" />
+            ) : (
+              <Suspense fallback={<div style={{ width: 240, height: 340 }} />}>
+                <SkinViewer3D
+                  dataUrl={skin.dataUrl}
+                  model={skin.model}
+                  capeUrl={skin.capeUrl}
+                  width={240}
+                  height={340}
+                  visible={windowFocused}
+                />
+              </Suspense>
+            )
           ) : (
             <FaceAvatar dataUrl={skin.dataUrl} size={240} />
           )}
@@ -527,27 +519,21 @@ export default function MainScreen({
                   </button>
                 </div>
                 <span className="hero__stats-title">Сборка</span>
-                {totalMods == null ? (
+                {buildSummary == null ? (
                   <span className="hero__stat">
                     <span className="hero__stat-value skeleton-text" />
                     <span className="hero__stat-label skeleton-text" />
                   </span>
                 ) : (
                   <>
-                    {/* Общее число модов сборки: total_mod_count считает ВСЕ
-                        клиентские файлы kind == Mod из манифеста (включая
-                        обязательные), mods здесь — только тумблеры/профили. */}
                     <span className="hero__stat">
-                      <span className="hero__stat-value">Всего модов: {totalMods}</span>
+                      <span className="hero__stat-value">Всего модов: {buildSummary.totalMods}</span>
                     </span>
-                    {mods != null && (
-                      <span className="hero__stat">
-                        <span className="hero__stat-build-sub">
-                          Опциональных: {mods.filter((m) => m.enabled).length} из{" "}
-                          {mods.filter((m) => m.optional).length}
-                        </span>
+                    <span className="hero__stat">
+                      <span className="hero__stat-build-sub">
+                        Опциональных: {buildSummary.enabledOptional} из {buildSummary.optional}
                       </span>
-                    )}
+                    </span>
                   </>
                 )}
               </div>
@@ -628,11 +614,13 @@ export default function MainScreen({
         />
       )}
       {buildModal.shouldRender && (
-        <BuildModal
-          initialTab={buildTab}
-          closing={!buildModal.visible}
-          onClose={() => setBuildOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <BuildModal
+            initialTab={buildTab}
+            closing={!buildModal.visible}
+            onClose={() => setBuildOpen(false)}
+          />
+        </Suspense>
       )}
 
       {playersOpen && (
@@ -680,25 +668,25 @@ export default function MainScreen({
       )}
 
       {customizeModal.shouldRender && (
-        <CustomizeModal
-          playerName={profile.name}
-          closing={!customizeModal.visible}
-          onClose={() => setSkinOpen(false)}
-          onNewTabViewed={() => {
-            // Вкладка с новинками открыта — пересчитываем кружок кнопки:
-            // если это была последняя, гаснет сразу, не дожидаясь закрытия.
-            setCustomNew(hasUnviewedNew());
-          }}
-          onNickSaved={() => {
-            // Бейдж/градиент мог смениться — подтягиваем свежий профиль,
-            // чтобы ник на главном экране сразу отразил выбор.
-            currentProfile()
-              .then((p) => {
-                if (p) onProfileChange?.(p);
-              })
-              .catch(() => undefined);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CustomizeModal
+            playerName={profile.name}
+            closing={!customizeModal.visible}
+            onClose={() => setSkinOpen(false)}
+            onNewTabViewed={() => {
+              // Если это была последняя новинка, гасим кружок сразу.
+              setCustomNew(hasUnviewedNew());
+            }}
+            onNickSaved={() => {
+              // Подтягиваем свежий профиль после смены бейджа или градиента.
+              currentProfile()
+                .then((p) => {
+                  if (p) onProfileChange?.(p);
+                })
+                .catch(() => undefined);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

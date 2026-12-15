@@ -67,6 +67,16 @@ async function getInvoke(): Promise<InvokeFn | null> {
   }
 }
 
+export interface GameGlyph {
+  path: string;
+  advance: number;
+}
+
+export async function minecraftGlyphs(chars: string): Promise<Record<string, GameGlyph> | null> {
+  const invoke = await getInvoke();
+  return invoke ? invoke<Record<string, GameGlyph> | null>("minecraft_glyphs", { chars }) : null;
+}
+
 const FALLBACK_MEMORY_MIN_MB = 3 * 1024;
 
 const FALLBACK_SETTINGS: Settings = {
@@ -745,13 +755,15 @@ export async function listOptionalMods(): Promise<OptionalMod[]> {
   return invoke<OptionalMod[]>("list_optional_mods");
 }
 
-/** Общее число модов активной сборки (все kind == Mod из манифеста). */
-export async function totalModCount(): Promise<number | null> {
+export interface BuildSummary {
+  totalMods: number;
+  optional: number;
+  enabledOptional: number;
+}
+
+export async function getBuildSummary(): Promise<BuildSummary | null> {
   const invoke = await getInvoke();
-  if (!invoke) {
-    return null;
-  }
-  return invoke<number>("total_mod_count");
+  return invoke ? invoke<BuildSummary>("build_summary") : null;
 }
 
 /** Включить/выключить опциональный мод по его modId. */
