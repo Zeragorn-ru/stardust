@@ -23,6 +23,15 @@ function gradientColor(gradient: Props["gradient"], t: number): string {
   return `rgb(${channels.join(",")})`;
 }
 
+function shadowColor(color: string): string {
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(color);
+  const rgb = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(color);
+  const channels = hex?.slice(1).map((channel) => parseInt(channel, 16))
+    ?? rgb?.slice(1).map(Number);
+  // Minecraft затемняет каждый канал до четверти исходной яркости.
+  return channels ? `rgb(${channels.map((channel) => Math.floor(channel / 4)).join(",")})` : "#3f3f3f";
+}
+
 function PixelRun({ text, color, fallback }: {
   text: string;
   color: (t: number) => string;
@@ -46,20 +55,28 @@ function PixelRun({ text, color, fallback }: {
   const letters = glyphs.map((glyph, index) => {
     const x = width;
     width += glyph.advance;
-    return <path key={index} d={glyph.path} transform={`translate(${x})`} fill={color(index / Math.max(glyphs.length - 1, 1))} />;
+    return { path: glyph.path, x, fill: color(index / Math.max(glyphs.length - 1, 1)) };
   });
   return (
-    <svg
-      className="minecraft-nick__pixels"
-      role="img"
-      aria-label={text}
-      viewBox={`0 -6 ${width + 2} 26`}
-      style={{ width: `${(width + 2) / 16}em`, height: "1.625em" }}
-      shapeRendering="crispEdges"
-    >
-      <g transform="translate(2 2)" style={{ filter: "brightness(0.25)" }}>{letters}</g>
-      <g>{letters}</g>
-    </svg>
+    <span className="minecraft-nick__pixels-clip">
+      <svg
+        className="minecraft-nick__pixels"
+        role="img"
+        aria-label={text}
+        viewBox={`0 -6 ${width + 2} 26`}
+        style={{ width: `${(width + 2) / 16}em`, height: "1.625em" }}
+        shapeRendering="crispEdges"
+      >
+        <g transform="translate(2 2)" aria-hidden="true">
+          {letters.map(({ path, x, fill }, i) => (
+            <path key={i} d={path} transform={`translate(${x})`} fill={shadowColor(fill)} />
+          ))}
+        </g>
+        {letters.map(({ path, x, fill }, i) => (
+          <path key={i} d={path} transform={`translate(${x})`} fill={fill} />
+        ))}
+      </svg>
+    </span>
   );
 }
 

@@ -5159,11 +5159,16 @@ button.info-card__path--link:hover:not(:disabled) {
     line-height: 1.1;
 }
 
-.minecraft-nick__pixels {
+/* Обрезаем контейнер, а не уменьшаем SVG: иначе viewBox масштабирует буквы. */
+.minecraft-nick__pixels-clip {
     display: block;
     min-width: 0;
-    max-width: 100%;
     overflow: hidden;
+}
+
+.minecraft-nick__pixels {
+    display: block;
+    max-width: none;
 }
 
 /* Отдельный отступ сохраняется и для текстовых бейджей. */
@@ -5274,12 +5279,15 @@ button.info-card__path--link:hover:not(:disabled) {
 
 .nick-option-btn .minecraft-nick {
     min-width: 0;
-    flex: 1;
+    flex: 0 0 auto;
+    max-width: 100%;
 }
 
 .nick-option-label {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 110px;
+    margin-inline-start: auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
