@@ -543,6 +543,7 @@ async fn main() {
             get(account_skin).put(update_account_skin),
         )
         .route("/api/accounts/:uuid/stats", get(account_stats))
+        .route("/api/accounts/:uuid/username-history", get(account_username_history))
         .route("/api/accounts/:uuid/coins", post(grant_account_coins))
         .route(
             "/api/accounts/:uuid/customization",
@@ -6123,6 +6124,58 @@ async fn sync_stats(
         err
     })?;
     Ok(Json(serde_json::json!({ "updated": updated })))
+}
+
+#[derive(Deserialize)]
+struct UsernameHistoryQuery {
+    before: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsernameHistoryPage {
+    entries: Vec<UsernameHistoryEntry>,
+    next_before: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsernameHistoryEntry {
+    id: i64,
+    username: String,
+    recorded_at: String,
+}
+
+async fn account_username_history(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(uuid): Path<String>,
+    Query(query): Query<UsernameHistoryQuery>,
+) -> Result<Json<UsernameHistoryPage>, ApiError> {
+    const PAGE_SIZE: usize = 50;
+    require_admin(&state, &headers).await?;
+    let mut rows = state
+        .store
+        .username_history(&uuid, query.before, PAGE_SIZE as i64 + 1)
+        .await
+        .map_err(map_store)?;
+    let next_before = if rows.len() > PAGE_SIZE {
+        rows.truncate(PAGE_SIZE);
+        rows.last().map(|row| row.0)
+    } else {
+        None
+    };
+    Ok(Json(UsernameHistoryPage {
+        entries: rows
+            .into_iter()
+            .map(|(id, username, recorded_at)| UsernameHistoryEntry {
+                id,
+                username,
+                recorded_at: recorded_at.format(&Rfc3339).unwrap_or_default(),
+            })
+            .collect(),
+        next_before,
+    }))
 }
 
 /// `GET /api/accounts/:uuid/stats` — время игры и дата последнего захода на сервер.

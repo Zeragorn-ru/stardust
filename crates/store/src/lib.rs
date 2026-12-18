@@ -1137,6 +1137,36 @@ impl Store {
         Ok(())
     }
 
+    /// Читает страницу истории ника: сначала самые свежие записи.
+    pub async fn username_history(
+        &self,
+        uuid: &str,
+        before: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<(i64, String, OffsetDateTime)>, StoreError> {
+        let uuid = normalize_uuid(uuid);
+        let rows = sqlx::query_as(
+            "SELECT id, username, recorded_at FROM account_username_history
+             WHERE account_uuid = $1 AND id < $2
+             ORDER BY id DESC LIMIT $3",
+        )
+        .bind(&uuid)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(limit.clamp(1, 100))
+        .fetch_all(&self.pool)
+        .await?;
+        if rows.is_empty() {
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE uuid = $1)")
+                .bind(&uuid)
+                .fetch_one(&self.pool)
+                .await?;
+            if !exists {
+                return Err(StoreError::NotFound);
+            }
+        }
+        Ok(rows)
+    }
+
     /// Переименовывает аккаунт (с проверкой занятости нового ника).
     pub async fn rename(
         &self,

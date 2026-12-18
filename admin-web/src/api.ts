@@ -43,6 +43,7 @@ import type {
   ExternalModFile,
   ExternalModFileVerdict,
   UploadMeta,
+  UsernameHistoryPage,
 } from "./types";
 import { baseName } from "./format";
 
@@ -685,6 +686,11 @@ export const api = {
   depsCheck(buildId?: number): Promise<DepsCheckResult> {
     const qs = buildId != null ? `?build_id=${buildId}` : "";
     return request("GET", `/api/deps-check${qs}`);
+  },
+
+  getUsernameHistory(uuid: string, before?: number): Promise<UsernameHistoryPage> {
+    const query = before == null ? "" : `?before=${before}`;
+    return request("GET", `/api/accounts/${encodeURIComponent(uuid)}/username-history${query}`);
   },
 
   getAccountStats(uuid: string): Promise<PlayerStats> {

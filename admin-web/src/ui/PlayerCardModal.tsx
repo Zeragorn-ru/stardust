@@ -9,6 +9,7 @@ import { useConfirm, useToast } from "./feedback";
 import { Button } from "./shadcn";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { PlayerSkinTab } from "./PlayerSkinTab";
+import { PlayerUsernameHistory } from "./PlayerUsernameHistory";
 import { formatDateTime, formatPlaytime } from "../format";
 import McEmoji from "../emoji/McEmoji";
 import { McText, splitMcText } from "./McText";
@@ -236,6 +237,7 @@ function InfoTab({ account, stats }: { account: Account; stats?: PlayerStats }) 
           )}
         </tbody>
       </table>
+      <PlayerUsernameHistory key={account.uuid} uuid={account.uuid} />
     </div>
   );
 }

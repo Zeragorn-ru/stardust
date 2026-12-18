@@ -182,6 +182,17 @@ export interface BackupStatus {
   lastSizeBytes?: number | null;
 }
 
+export interface UsernameHistoryEntry {
+  id: number;
+  username: string;
+  recordedAt: string;
+}
+
+export interface UsernameHistoryPage {
+  entries: UsernameHistoryEntry[];
+  nextBefore: number | null;
+}
+
 export interface PlayerStats {
   playtimeSeconds: number;
   lastJoinedAt?: string;

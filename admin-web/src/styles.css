@@ -3328,6 +3328,29 @@ td.num {
     font-weight: 500;
 }
 
+.pc-username-history {
+    margin-top: var(--space-4);
+}
+
+.pc-username-history > summary {
+    cursor: pointer;
+    width: fit-content;
+    font-weight: 600;
+}
+
+.pc-username-history__table {
+    margin: var(--space-2) 0;
+    overflow-wrap: anywhere;
+}
+
+.pc-username-history__table th {
+    padding: var(--space-2) 0;
+    text-align: left;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+}
+
 /* Badges tab */
 .pc-badges {
     display: flex;
