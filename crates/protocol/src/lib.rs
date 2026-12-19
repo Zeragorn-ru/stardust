@@ -338,6 +338,8 @@ pub struct Badge {
     #[serde(default)]
     pub description: String,
     pub color: String,
+    #[serde(default)]
+    pub bold: bool,
 }
 
 /// Градиент — раскраска ника от одного цвета к другому.
@@ -350,6 +352,8 @@ pub struct Gradient {
     pub description: String,
     pub color_start: String,
     pub color_end: String,
+    #[serde(default)]
+    pub bold: bool,
 }
 
 /// Полная информация о кастомизации игрока для лаунчера.
@@ -373,11 +377,15 @@ pub struct ServerPlayerCustomization {
     pub badge_label: Option<String>,
     pub badge_description: Option<String>,
     pub badge_color: Option<String>,
+    #[serde(default)]
+    pub badge_bold: bool,
     pub name_color: Option<String>,
     pub gradient_label: Option<String>,
     pub gradient_description: Option<String>,
     pub gradient_start: Option<String>,
     pub gradient_end: Option<String>,
+    #[serde(default)]
+    pub gradient_bold: bool,
 }
 
 /// Учётные данные для входа/регистрации (логин по нику, без почты).
@@ -511,6 +519,7 @@ mod tests {
                 label: "VIP".into(),
                 description: "Особый статус игрока".into(),
                 color: "#ffd700".into(),
+                bold: true,
             }),
             active_gradient: Some(Gradient {
                 id: 2,
@@ -518,6 +527,7 @@ mod tests {
                 description: "Тёплая огненная раскраска".into(),
                 color_start: "#ff0000".into(),
                 color_end: "#ffaa00".into(),
+                bold: true,
             }),
             ban: Some(BanInfo {
                 banned_until: Some("2026-01-01T00:00:00Z".into()),
@@ -530,6 +540,14 @@ mod tests {
         assert!(json.get("activeBadge").is_some());
         assert!(json.get("activeGradient").is_some());
         assert_eq!(json["activeGradient"]["colorStart"], "#ff0000");
+        assert_eq!(json["activeGradient"]["bold"], true);
+        assert_eq!(json["activeBadge"]["bold"], true);
+        let mut old_json = json.clone();
+        old_json["activeBadge"].as_object_mut().unwrap().remove("bold");
+        old_json["activeGradient"].as_object_mut().unwrap().remove("bold");
+        let old: PlayerProfile = serde_json::from_value(old_json).unwrap();
+        assert!(!old.active_badge.unwrap().bold);
+        assert!(!old.active_gradient.unwrap().bold);
         assert_eq!(json["ban"]["bannedUntil"], "2026-01-01T00:00:00Z");
         assert!(json.get("active_badge").is_none());
         assert_eq!(json["newsSeenAt"], "2026-07-30T12:00:00Z");
@@ -544,6 +562,7 @@ mod tests {
                 label: "VIP".into(),
                 description: "Особый статус игрока".into(),
                 color: "#ffd700".into(),
+                bold: true,
             }],
             available_gradients: vec![Gradient {
                 id: 2,
@@ -551,6 +570,7 @@ mod tests {
                 description: "Тёплая огненная раскраска".into(),
                 color_start: "#ff0000".into(),
                 color_end: "#ffaa00".into(),
+                bold: true,
             }],
             active_badge_id: Some(1),
             active_gradient_id: Some(2),
@@ -574,16 +594,20 @@ mod tests {
             badge_label: Some("VIP".into()),
             badge_description: Some("Особый статус игрока".into()),
             badge_color: Some("#ffd700".into()),
+            badge_bold: true,
             name_color: Some("#ffffff".into()),
             gradient_label: Some("Огонь".into()),
             gradient_description: Some("Тёплая огненная раскраска".into()),
             gradient_start: Some("#ff0000".into()),
             gradient_end: Some("#ffaa00".into()),
+            gradient_bold: true,
         };
 
         let json = serde_json::to_value(dto).unwrap();
         assert_eq!(json["badge_color"], "#ffd700");
         assert_eq!(json["gradient_start"], "#ff0000");
+        assert_eq!(json["badge_bold"], true);
+        assert_eq!(json["gradient_bold"], true);
         assert!(json.get("badgeColor").is_none());
     }
 }

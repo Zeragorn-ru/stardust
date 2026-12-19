@@ -5189,6 +5189,13 @@ button.info-card__path--link:hover:not(:disabled) {
     white-space: nowrap;
 }
 
+/* Резервный SVG-бейдж не реагирует на font-weight. */
+.minecraft-nick__badge--bold.mc-emoji path {
+    stroke: currentColor;
+    stroke-width: 0.65;
+    stroke-linejoin: round;
+}
+
 .minecraft-nick__name-wrap {
     position: relative;
     display: inline-block;

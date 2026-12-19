@@ -6,8 +6,8 @@ import McEmoji from "./McEmoji";
 
 interface Props {
   name: string;
-  badge?: Pick<Badge, "emoji" | "color"> | null;
-  gradient?: Pick<Gradient, "colorStart" | "colorEnd"> | null;
+  badge?: Pick<Badge, "emoji" | "color" | "bold"> | null;
+  gradient?: Pick<Gradient, "colorStart" | "colorEnd" | "bold"> | null;
   className?: string;
 }
 
@@ -32,9 +32,10 @@ function shadowColor(color: string): string {
   return channels ? `rgb(${channels.map((channel) => Math.floor(channel / 4)).join(",")})` : "#3f3f3f";
 }
 
-function PixelRun({ text, color, fallback }: {
+function PixelRun({ text, color, bold, fallback }: {
   text: string;
   color: (t: number) => string;
+  bold?: boolean;
   fallback: ReactNode;
 }) {
   const [run, setRun] = useState<{ text: string; glyphs: GameGlyph[] } | null>(null);
@@ -51,10 +52,12 @@ function PixelRun({ text, color, fallback }: {
 
   if (!run || run.text !== text) return fallback;
   const { glyphs } = run;
+  // Смещаем копию на один пиксель Minecraft (две единицы SVG).
+  const boldOffset = bold ? 2 : 0;
   let width = 0;
   const letters = glyphs.map((glyph, index) => {
     const x = width;
-    width += glyph.advance;
+    width += glyph.advance + boldOffset;
     return { path: glyph.path, x, fill: color(index / Math.max(glyphs.length - 1, 1)) };
   });
   return (
@@ -69,11 +72,17 @@ function PixelRun({ text, color, fallback }: {
       >
         <g transform="translate(2 2)" aria-hidden="true">
           {letters.map(({ path, x, fill }, i) => (
-            <path key={i} d={path} transform={`translate(${x})`} fill={shadowColor(fill)} />
+            <g key={i} transform={`translate(${x})`} fill={shadowColor(fill)}>
+              <path d={path} />
+              {boldOffset > 0 && <path d={path} transform={`translate(${boldOffset})`} />}
+            </g>
           ))}
         </g>
         {letters.map(({ path, x, fill }, i) => (
-          <path key={i} d={path} transform={`translate(${x})`} fill={fill} />
+          <g key={i} transform={`translate(${x})`} fill={fill}>
+            <path d={path} />
+            {boldOffset > 0 && <path d={path} transform={`translate(${boldOffset})`} />}
+          </g>
         ))}
       </svg>
     </span>
@@ -93,13 +102,17 @@ export default function MinecraftNickname({ name, badge, gradient, className }: 
     <span className={"minecraft-nick" + (className ? ` ${className}` : "")}>
       {badge && (
         <span className="minecraft-nick__badge-wrap">
-          <PixelRun text={badge.emoji} color={() => badge.color} fallback={(
-            <McEmoji char={badge.emoji} className="minecraft-nick__badge" style={{ color: badge.color }} />
+          <PixelRun text={badge.emoji} bold={badge.bold} color={() => badge.color} fallback={(
+            <McEmoji
+              char={badge.emoji}
+              className={"minecraft-nick__badge" + (badge.bold ? " minecraft-nick__badge--bold" : "")}
+              style={{ color: badge.color, fontWeight: badge.bold ? 700 : 400 }}
+            />
           )} />
         </span>
       )}
-      <PixelRun text={name} color={(t) => gradientColor(gradient, t)} fallback={(
-        <span className="minecraft-nick__name-wrap">
+      <PixelRun text={name} bold={gradient?.bold} color={(t) => gradientColor(gradient, t)} fallback={(
+        <span className="minecraft-nick__name-wrap" style={gradient ? { fontWeight: gradient.bold ? 700 : 400 } : undefined}>
           <span className="minecraft-nick__name-shadow" aria-hidden="true">{name}</span>
           <span className="minecraft-nick__name" style={gradientStyle}>{name}</span>
         </span>
