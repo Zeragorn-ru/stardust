@@ -291,7 +291,7 @@ final class StardustTabIntegration {
         if (fallback == null) return null;
         return new StardustHttpProvider.Assignment(
                 fallback.badge(), null, fallback.nameColor(), null, null,
-                null, null, null, null);
+                null, null, null, null, false, false);
     }
 
     /** Форматирует бейдж для имени игрока (для чат-уведомлений). */
@@ -318,11 +318,9 @@ final class StardustTabIntegration {
             color = l.nameColor();
         }
 
-        String stripped = stripVS16(badge);
-        if (color != null) {
-            return wrapHex(stripped, color) + "&r ";
-        }
-        return stripped + " ";
+        boolean bold = h != null && h.badgeBold();
+        String result = formatBadge(badge, color, bold);
+        return result + (color != null || bold ? "&r " : " ");
     }
 
     /** Форматирует имя игрока для чат-уведомлений (цвет или градиент). */
@@ -336,17 +334,13 @@ final class StardustTabIntegration {
 
         if (h != null && h.gradientStart() != null && !h.gradientStart().isEmpty()
                 && h.gradientEnd() != null && !h.gradientEnd().isEmpty()) {
-            return applyHexGradient(playerName, h.gradientStart(), h.gradientEnd());
+            return formatGradient(playerName, h.gradientStart(), h.gradientEnd(), h.gradientBold());
         } else if (h != null && h.nameColor() != null && !h.nameColor().isEmpty()) {
             return wrapWithColor(playerName, h.nameColor());
         } else if (l != null && l.nameColor() != null && !l.nameColor().isEmpty()) {
             return wrapWithColor(playerName, l.nameColor());
         }
         return playerName;
-    }
-
-    static String formatGradientForChat(String text, String startHex, String endHex) {
-        return applyHexGradient(text, startHex, endHex);
     }
 
     private static String resolveBadge(StardustHttpProvider http,
@@ -363,31 +357,20 @@ final class StardustTabIntegration {
             return "";
         }
 
-        String colorStart = null;
-        String colorEnd = null;
+        String color = null;
         if (h != null) {
             if (h.badgeColor() != null && !h.badgeColor().isEmpty()) {
-                colorStart = h.badgeColor();
-                colorEnd = h.badgeColor();
+                color = h.badgeColor();
             } else if (h.gradientStart() != null && !h.gradientStart().isEmpty()
                     && h.gradientEnd() != null && !h.gradientEnd().isEmpty()) {
-                colorStart = h.gradientStart();
-                colorEnd = h.gradientEnd();
+                color = h.gradientStart();
             }
         }
-        if (l != null && l.nameColor() != null && !l.nameColor().isEmpty()) {
-            if (colorStart == null) {
-                colorStart = l.nameColor();
-                colorEnd = l.nameColor();
-            }
+        if (color == null && l != null && l.nameColor() != null && !l.nameColor().isEmpty()) {
+            color = l.nameColor();
         }
 
-        String result;
-        if (colorStart != null && colorEnd != null) {
-            result = wrapHex(badge, colorStart);
-        } else {
-            result = stripVS16(badge);
-        }
+        String result = formatBadge(badge, color, h != null && h.badgeBold());
         if (debug) StardustFabricMod.LOGGER.info("Stardust badge('{}') = [{}] len={}", name, result, result.length());
         return result + "&r ";
     }
@@ -406,7 +389,7 @@ final class StardustTabIntegration {
 
         if (h != null && h.gradientStart() != null && !h.gradientStart().isEmpty()
                 && h.gradientEnd() != null && !h.gradientEnd().isEmpty()) {
-            result = applyHexGradient(name, h.gradientStart(), h.gradientEnd());
+            result = formatGradient(name, h.gradientStart(), h.gradientEnd(), h.gradientBold());
         } else if (h != null && h.nameColor() != null && !h.nameColor().isEmpty()) {
             result = wrapWithColor(name, h.nameColor());
         } else if (l != null && l.nameColor() != null && !l.nameColor().isEmpty()) {
@@ -421,33 +404,34 @@ final class StardustTabIntegration {
 
     // ─────────── Gradient engine ───────────
 
-    private static String applyHexGradient(String text, String startHex, String endHex) {
+    static String formatGradient(String text, String startHex, String endHex, boolean bold) {
         if (text == null || text.isEmpty()) return "";
         int[] start = parseHex(startHex);
         int[] end = parseHex(endHex);
-        if (start == null || end == null) return text;
+        if (start == null || end == null) return bold ? "&l" + text + "&r" : text;
 
         int[] codepoints = text.codePoints().toArray();
         int count = codepoints.length;
-        if (count == 0) return "";
-        if (count == 1) return wrapHex(text, startHex);
 
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < count; i++) {
-            float ratio = (float) i / (count - 1);
+            float ratio = count == 1 ? 0 : (float) i / (count - 1);
             int r = Math.round(start[0] + (end[0] - start[0]) * ratio);
             int g = Math.round(start[1] + (end[1] - start[1]) * ratio);
             int b = Math.round(start[2] + (end[2] - start[2]) * ratio);
             sb.append("&#");
             sb.append(String.format("%02X%02X%02X", r, g, b));
+            // Код цвета сбрасывает стиль, поэтому жирность нужна после каждого цвета.
+            if (bold) sb.append("&l");
             sb.appendCodePoint(codepoints[i]);
         }
+        if (bold) sb.append("&r");
         return sb.toString();
     }
 
-    private static String wrapHex(String text, String hex) {
-        String h = normalizeHex(hex);
-        return "&" + h + stripVS16(text);
+    static String formatBadge(String text, String color, boolean bold) {
+        String prefix = color == null ? "" : "&" + normalizeHex(color);
+        return prefix + (bold ? "&l" : "") + stripVS16(text);
     }
 
     /**

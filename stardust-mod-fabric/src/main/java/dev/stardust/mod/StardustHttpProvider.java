@@ -48,7 +48,8 @@ public final class StardustHttpProvider {
     public record Assignment(String badge, String badgeColor, String nameColor,
                              String gradientStart, String gradientEnd,
                              String badgeLabel, String badgeDescription,
-                             String gradientLabel, String gradientDescription) {
+                             String gradientLabel, String gradientDescription,
+                             boolean badgeBold, boolean gradientBold) {
     }
 
     private volatile String authUrl;
@@ -346,7 +347,9 @@ public final class StardustHttpProvider {
                             sr.badge_label,
                             sr.badge_description,
                             sr.gradient_label,
-                            sr.gradient_description
+                            sr.gradient_description,
+                            sr.badge_bold,
+                            sr.gradient_bold
                     ));
                 }
             pendingOffset += batch.size();
@@ -395,5 +398,7 @@ public final class StardustHttpProvider {
         String badge_description;
         String gradient_label;
         String gradient_description;
+        boolean badge_bold;
+        boolean gradient_bold;
     }
 }
