@@ -168,6 +168,12 @@ export interface SetLatestStatus {
   finishedAt: string | null;
 }
 
+export interface BackupObject {
+  key: string;
+  lastModified: string;
+  sizeBytes: number;
+}
+
 export interface BackupStatus {
   state?: "idle" | "running" | "success" | "error" | string;
   status?: "idle" | "running" | "success" | "error" | string;
@@ -463,6 +469,7 @@ export interface ExternalModFile {
   sizeBytes: number;
   reportedBy?: string;
   fetchedAt: string;
+  sampleAvailable: boolean;
   aiStatus?: "pending" | "done" | "failed";
   aiVerdict?: ExternalModFileVerdict | { error: string };
 }

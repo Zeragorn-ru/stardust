@@ -168,6 +168,7 @@ async fn main() {
     // Периодическая чистка протухших сессий (validate_session их не пускает,
     // но строки копились бы бесконечно).
     tokio::spawn(session_cleanup_loop(state.clone()));
+    tokio::spawn(external_sample_cleanup_loop(state.clone()));
 
     let app = Router::new()
         .route("/health", get(health))
@@ -1962,8 +1963,8 @@ struct ExternalModEntry {
     version: Option<String>,
     sha256: String,
     /// Античит-образец: сам JAR в base64 (опционально — лаунчер прикладывает
-    /// файл только если он уложился в лимиты).
-    #[serde(default)]
+    /// файл только если он уложился в лимиты). В журнал байты не пишем.
+    #[serde(default, skip_serializing)]
     content: Option<String>,
 }
 
@@ -1977,7 +1978,7 @@ struct ExternalPackEntry {
     #[serde(default)]
     kind: Option<String>,
     /// Образец пак-файла в base64 (см. ExternalModEntry.content).
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     content: Option<String>,
 }
 
@@ -2532,6 +2533,18 @@ async fn playtime_refresh_loop(state: Shared) {
     }
 }
 
+/// Удаляет байты просроченных образцов при запуске и каждый час.
+async fn external_sample_cleanup_loop(state: Shared) {
+    loop {
+        match state.store.purge_expired_external_sample_bytes().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("[external_mods] удалены байты {n} просроченных образцов"),
+            Err(e) => tracing::warn!("[external_mods] ошибка очистки образцов: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+    }
+}
+
 /// Раз в сутки удаляет сессии старше TTL (см. `SESSION_TTL_DAYS` в store).
 async fn session_cleanup_loop(state: Shared) {
     let mut ticker = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
@@ -2869,6 +2882,23 @@ mod tests {
 #[cfg(test)]
 mod external_policy_tests {
     use super::*;
+
+    #[test]
+    fn external_report_keeps_sample_bytes_out_of_log_json() {
+        let report: ExternalModReportRequest = serde_json::from_value(serde_json::json!({
+            "mods": [{"jarName": "test.jar", "sha256": "mod-hash", "content": "YQ=="}],
+            "packs": [{"filename": "test.zip", "sha256": "pack-hash", "kind": "shader", "content": "Yg=="}],
+        }))
+        .unwrap();
+
+        assert_eq!(report.mods[0].content.as_deref(), Some("YQ=="));
+        assert_eq!(report.packs[0].content.as_deref(), Some("Yg=="));
+        let log = serde_json::json!({ "mods": report.mods, "packs": report.packs });
+        assert!(log["mods"][0].get("content").is_none());
+        assert!(log["packs"][0].get("content").is_none());
+        assert_eq!(log["mods"][0]["sha256"], "mod-hash");
+        assert_eq!(log["packs"][0]["kind"], "shader");
+    }
 
     #[test]
     fn external_policy_response_keeps_single_camel_case_shape() {

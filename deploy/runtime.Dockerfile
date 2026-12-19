@@ -20,6 +20,13 @@ ENTRYPOINT ["/usr/local/bin/auth-server"]
 
 # --- admin-server ---
 FROM runtime-base AS admin-server
+# Продовая БД — PostgreSQL 17. Клиент из Debian bookworm (15) не сможет
+# сделать дамп более нового сервера, поэтому ставим клиент 17 из PGDG.
+RUN curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/keyrings/pgdg.asc \
+    && printf '%s\n' 'deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/*
 COPY admin-server /usr/local/bin/admin-server
 ENV ADMIN_BIND=0.0.0.0:8081
 # Каталог с байтами файлов сборок (монтируется volume через compose).

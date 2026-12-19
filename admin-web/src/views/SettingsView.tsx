@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
-import type { BackupStatus, Settings } from "../types";
+import type { BackupObject, BackupStatus, Settings } from "../types";
 import { useConfirm, useToast } from "../ui/feedback";
 import { IconBox, IconKey, IconPuzzle, IconSettings, IconTelegram } from "../ui/icons";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/shadcn";
@@ -52,6 +52,11 @@ export function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
   const [backupStatusLoading, setBackupStatusLoading] = useState(true);
+  const [backups, setBackups] = useState<BackupObject[] | null>(null);
+  const [backupsLoading, setBackupsLoading] = useState(true);
+  const [backupsError, setBackupsError] = useState<string | null>(null);
+  const [deletingBackupKey, setDeletingBackupKey] = useState<string | null>(null);
+  const backupListRequest = useRef(0);
   const [token, setTokenValue] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -140,6 +145,30 @@ export function SettingsView() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const loadBackups = useCallback(async () => {
+    const requestId = ++backupListRequest.current;
+    setBackupsLoading(true);
+    setBackupsError(null);
+    try {
+      const { backups: items } = await api.listBackups();
+      if (!Array.isArray(items)) throw new Error("Некорректный список бекапов");
+      if (requestId === backupListRequest.current) setBackups(items);
+    } catch (err) {
+      if (requestId === backupListRequest.current) {
+        setBackupsError(err instanceof ApiError
+          ? `Не удалось загрузить список бекапов: ${err.message}`
+          : "Не удалось загрузить список бекапов. Попробуйте обновить его.");
+      }
+    } finally {
+      if (requestId === backupListRequest.current) setBackupsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBackups();
+    return () => { backupListRequest.current++; };
+  }, [loadBackups]);
 
   // Опрос статуса бекапа (план 3.4): пока сервер архивирует, статус
   // тянется каждые ~5 с до терминального состояния. Кнопка запуска
@@ -334,6 +363,9 @@ export function SettingsView() {
       setBackupSecretKey("");
       setBackupPassword("");
       toast.success("Настройки бекапов сохранены");
+      // Настройки могут указывать на другой бакет или префикс.
+      setBackups(null);
+      void loadBackups();
     } catch (err) {
       toast.error(
         err instanceof ApiError ? err.message : "Не удалось сохранить настройки бекапов",
@@ -431,6 +463,29 @@ export function SettingsView() {
       toast.error(err instanceof ApiError ? err.message : "Не удалось сохранить награду");
     } finally {
       setSavingAchievementReward(false);
+    }
+  }
+
+  async function deleteBackup(key: string) {
+    const ok = await confirm({
+      title: "Удалить бекап?",
+      body: `«${key}» будет удалён из хранилища. Это действие нельзя отменить.`,
+      confirmText: "Удалить",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setDeletingBackupKey(key);
+    try {
+      await api.deleteBackup(key);
+      setBackups((items) => items?.filter((item) => item.key !== key) ?? null);
+      toast.success("Бекап удалён");
+    } catch (err) {
+      toast.error(err instanceof ApiError
+        ? `Не удалось удалить бекап: ${err.message}`
+        : "Не удалось удалить бекап. Попробуйте ещё раз.");
+    } finally {
+      setDeletingBackupKey(null);
     }
   }
 
@@ -952,7 +1007,52 @@ export function SettingsView() {
           <h2 id="settings-backups-title" className="settings-section-title">Бекапы</h2>
           <p className="muted">Резервные копии данных в S3-совместимом хранилище и ручной запуск архивации.</p>
 
-          <div className="settings-grid">
+          <div className="settings-grid settings-backups-grid">
+            <Card className="settings-card settings-backups-list" aria-labelledby="backup-objects-title">
+              <CardHeader className="settings-backups-toolbar">
+                <CardTitle id="backup-objects-title">Сохранённые бекапы</CardTitle>
+                <Button
+                  variant="secondary"
+                  disabled={backupsLoading || savingBackup || deletingBackupKey !== null}
+                  onClick={loadBackups}
+                >
+                  Обновить список
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {backupsLoading && (
+                  <p className="muted" role="status">{backups === null ? "Загрузка списка…" : "Обновление списка…"}</p>
+                )}
+                {backupsError && <p className="error" role="alert">{backupsError}</p>}
+                {!backupsLoading && !backupsError && backups?.length === 0 && (
+                  <p className="muted" role="status">В хранилище пока нет бекапов.</p>
+                )}
+                {backups && backups.length > 0 && (
+                  <ul className="settings-backups-objects" aria-label="Объекты в хранилище">
+                    {backups.map(({ key, lastModified, sizeBytes }) => (
+                      <li key={key} className="settings-backups-object">
+                        <span className="settings-backups-key">{key}</span>
+                        <span className="settings-backups-meta muted">
+                          <time dateTime={lastModified}>
+                            {formatDateTime(lastModified, { day: "2-digit", month: "2-digit", year: "numeric" })}
+                          </time>
+                          <span>{formatSize(sizeBytes)}</span>
+                        </span>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={backupsLoading || savingBackup || deletingBackupKey !== null}
+                          aria-label={deletingBackupKey === key ? `Удаление бекапа ${key}` : `Удалить бекап ${key}`}
+                          onClick={() => deleteBackup(key)}
+                        >
+                          {deletingBackupKey === key ? "Удаление…" : "Удалить"}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
             <Card className="settings-card">
               <CardHeader className="settings-card-head">
                 <IconBox />
@@ -1074,7 +1174,7 @@ export function SettingsView() {
                     <p className="muted">Размер последнего архива: {formatSize(backupStatus.lastSizeBytes)}</p>
                   )}
                   <div className="modal-actions">
-                    <Button disabled={savingBackup} onClick={saveBackup}>{savingBackup ? "Сохранение…" : "Сохранить настройки"}</Button>
+                    <Button disabled={savingBackup || deletingBackupKey !== null} onClick={saveBackup}>{savingBackup ? "Сохранение…" : "Сохранить настройки"}</Button>
                     <Button
                       variant="secondary"
                       disabled={runningBackup || backupRunning}

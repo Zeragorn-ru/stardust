@@ -10,8 +10,8 @@
 # кэш cargo (Swatinem/rust-cache). Три бинаря уезжают артефактами, а matrix-job
 # `image` лишь пакует готовый бинарь в slim-образ (компиляции в Docker нет).
 #
-# Деплой автоматический: после успешной сборки и пуша образов CI подключается
-# по SSH к серверу и перезапускает контейнеры.
+# Деплой автоматический после публикации образов Rust и admin-web.
+# Сайт собирается отдельно: ошибка видна в CI, но не блокирует деплой бэкенда.
 
 # Один деплой за раз: параллельные прогоны гоняют docker compose down/up
 # на одном сервере и роняют друг друга (и окно, когда сервисы выключены).
@@ -107,9 +107,6 @@ jobs:
           # SPA: собирается из исходников (kind: web).
           - name: admin-web
             kind: web
-          # Публичный сайт (лендинг): Vite build + nginx (kind: web).
-          - name: website
-            kind: web
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
@@ -171,14 +168,38 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
-      # --- website: Vite build + nginx ---
+  website:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
       - name: Generate website release metadata
-        if: matrix.kind == 'web' && matrix.name == 'website'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/ci/generate-website-release-metadata.sh website/public/release-metadata.json
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image metadata (tags)
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051
+        with:
+          images: ghcr.io/${{ github.repository }}/website
+          tags: |
+            type=raw,value=latest
+            type=sha,format=long
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
       - name: Build and push (website)
-        if: matrix.kind == 'web' && matrix.name == 'website'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         with:
           context: .
@@ -187,13 +208,16 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha,scope=website
+          cache-to: type=gha,mode=max,scope=website
 
   deploy:
-    needs: image
+    needs: [image, website]
     runs-on: ubuntu-latest
+    # Обходим неявный success(), чтобы ошибка сайта не блокировала деплой.
     if: >-
+      !cancelled() &&
+      needs.image.result == 'success' &&
       github.ref == 'refs/heads/master' &&
       (github.event_name != 'workflow_dispatch' || github.event.inputs.skip_deploy != 'true')
     steps:
@@ -213,28 +237,38 @@ jobs:
 
       - name: Pull images and restart containers
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2
+        env:
+          WEBSITE_RESULT: ${{ needs.website.result }}
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: root
           key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: WEBSITE_RESULT
           script: |
             set -euo pipefail
             cd /opt/stardust
             # Фиксируем имя проекта, чтобы контейнеры с жёстким container_name
             # (launcher-*) не оказались "чужими" и не ломали up конфликтом имён.
             export COMPOSE_PROJECT_NAME=stardust
-            # docker compose up -d --pull always: сама сравнивает IMAGE ID локально и удалённо,
-            # пересоздаёт ТОЛЬКО те контейнеры, чьи образы обновились. Без перезапуска
-            # auth-db / squid при деплое только admin-web или website.
-            if ! docker compose up -d --pull always --remove-orphans; then
+            # Если образ сайта не опубликован, не скачиваем его и не трогаем
+            # контейнер сайта — даже при повторной попытке после конфликта имён.
+            services=(auth-db auth-server admin-server telegram-bot squid admin-web)
+            up_args=(-d --pull always)
+            if [ "$WEBSITE_RESULT" = success ]; then
+              services+=(website)
+              up_args+=(--remove-orphans)
+            fi
+            # --pull always скачивает образы выбранных сервисов;
+            # Compose пересоздаёт контейнеры только при изменениях.
+            if ! docker compose up "${up_args[@]}" "${services[@]}"; then
               # Подстраховка: контейнер от старого имени проекта занял container_name.
-              for name in launcher-auth-db launcher-auth-server launcher-admin-server \
-                          launcher-telegram-bot launcher-squid launcher-admin-web launcher-website; do
+              for service in "${services[@]}"; do
+                name="launcher-${service}"
                 if [ -n "$(docker ps -aq -f "name=^/${name}$" -f "label=com.docker.compose.project!=$COMPOSE_PROJECT_NAME" 2>/dev/null)" ]; then
                   docker rm -f "$name" >/dev/null 2>&1 || true
                 fi
               done
-              docker compose up -d --pull always --remove-orphans
+              docker compose up "${up_args[@]}" "${services[@]}"
             fi
             docker compose ps
             failed=0

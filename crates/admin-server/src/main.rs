@@ -114,6 +114,7 @@ struct AppState {
     deploy_mod_running: Mutex<bool>,
     /// Последний статус деплоя мода для polling из админки.
     deploy_mod_status: Mutex<DeployModStatus>,
+    database_url: String,
     backup_source_dir: PathBuf,
     backup_running: Mutex<bool>,
     backup_status: Mutex<backup::Status>,
@@ -270,6 +271,7 @@ async fn main() {
         sync_to_panel_status: Mutex::new(SyncStatus::default()),
         deploy_mod_running: Mutex::new(false),
         deploy_mod_status: Mutex::new(DeployModStatus::default()),
+        database_url,
         backup_source_dir: PathBuf::from(
             std::env::var("BACKUP_SOURCE_DIR").unwrap_or_else(|_| "/data".to_string()),
         ),
@@ -479,6 +481,7 @@ async fn main() {
         )
         .route("/api/settings/backup-status", get(backup_status))
         .route("/api/settings/backup", post(run_backup))
+        .route("/api/settings/backups", get(list_backups).delete(remove_backup))
         .route("/api/server/telemetry", get(server_telemetry))
         .route("/api/server/logs", get(server_logs))
         .route("/api/server/logs/:id", get(server_log))
@@ -1512,6 +1515,49 @@ async fn backup_status(
     Ok(Json(state.backup_status.lock().await.clone()))
 }
 
+async fn list_backups(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let Some(config) = backup_config(&state).await? else {
+        return Ok(Json(serde_json::json!({ "backups": [] })));
+    };
+    let backups = backup::list_backups(&state.http, &config)
+        .await
+        .map_err(|e| backup_api_error("чтение списка", e))?;
+    Ok(Json(serde_json::json!({ "backups": backups })))
+}
+
+#[derive(Deserialize)]
+struct BackupKeyQuery {
+    key: String,
+}
+
+async fn remove_backup(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<BackupKeyQuery>,
+) -> Result<StatusCode, ApiError> {
+    let admin = require_admin(&state, &headers).await?;
+    let config = backup_config(&state).await?.ok_or_else(|| {
+        ApiError::new(StatusCode::CONFLICT, "Object Storage не настроен")
+    })?;
+    if !backup::is_backup_key(&config, &query.key) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный ключ бэкапа"));
+    }
+    backup::delete_backup(&state.http, &config, &query.key)
+        .await
+        .map_err(|e| backup_api_error("удаление", e))?;
+    tracing::info!(admin = %admin.username, key = %query.key, "[backup] архив удалён вручную");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn backup_api_error(operation: &str, error: String) -> ApiError {
+    tracing::warn!("[backup] {operation}: {error}");
+    ApiError::new(StatusCode::BAD_GATEWAY, format!("Object Storage: не удалось выполнить {operation}"))
+}
+
 async fn run_backup(
     State(state): State<Shared>,
     headers: HeaderMap,
@@ -1665,12 +1711,13 @@ async fn start_backup(state: Shared, manual: bool) -> Result<(), String> {
         }
         // Архив пишется в tempfile и загружается потоком: в памяти больше
         // нет ~1.3 ГБ (раньше это роняло VM с 1.9 ГиБ по OOM).
-        let (archive_file, size) =
-            backup::create_archive(state.backup_source_dir.clone(), config.password.clone())
-                .await?;
+        let dump = backup::dump_database(&state.database_url).await?;
+        let (archive_file, size) = backup::create_archive(
+            state.backup_source_dir.clone(), dump, config.password.clone(),
+        )
+        .await?;
         let encrypted = config.password.is_some();
-        let now = OffsetDateTime::now_utc();
-        let date = now
+        let date = OffsetDateTime::now_utc()
             .format(
                 &time::format_description::parse_borrowed::<1>(
                     "[year]-[month]-[day]T[hour]-[minute]-[second]Z",
@@ -1678,13 +1725,7 @@ async fn start_backup(state: Shared, manual: bool) -> Result<(), String> {
                 .unwrap(),
             )
             .unwrap();
-        let suffix = if encrypted { "tar.gz.age" } else { "tar.gz" };
-        let prefix = config.prefix.trim_matches('/');
-        let key = if prefix.is_empty() {
-            format!("data-{date}.{suffix}")
-        } else {
-            format!("{prefix}/data-{date}.{suffix}")
-        };
+        let key = backup::backup_key(&config, &date);
         backup::upload_and_prune(&state.http, &config, archive_file.path(), &key).await?;
         drop(archive_file); // tempfile удалится даже при ошибке ниже
         Ok::<(String, u64, bool), String>((key, size, encrypted))
@@ -6549,7 +6590,7 @@ async fn download_external_file(
         .map_err(map_store)?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Образец не найден"))?;
     let extension = match kind.as_str() {
-        "resourcepack" => "zip",
+        "resourcepack" | "shader" => "zip",
         _ => "jar",
     };
     let disposition = format!("attachment; filename=\"{sha}.{extension}\"");

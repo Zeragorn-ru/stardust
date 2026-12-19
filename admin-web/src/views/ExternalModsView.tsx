@@ -526,7 +526,7 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
                   <div className="external-mod-row__main">
                     <strong>{file.filename}</strong>
                     <small>
-                      {file.kind === "resourcepack" ? "ресурспак" : "мод"}
+                      {file.kind === "resourcepack" ? "ресурспак" : file.kind === "shader" ? "шейдерпак" : "мод"}
                       {" · "}
                       {formatBytes(file.sizeBytes)}
                       {file.reportedBy ? ` · игрок ${file.reportedBy}` : ""}
@@ -548,35 +548,38 @@ export function ExternalModsView({ mobile = false }: { mobile?: boolean }) {
                         )}
                       </small>
                     )}
-                    {file.aiStatus === "failed" && (
+                    {file.sampleAvailable === false ? (
+                      <small className="muted">Срок хранения файла истёк.</small>
+                    ) : file.aiStatus === "failed" ? (
                       <small className="muted">Проверка не удалась — можно повторить.</small>
-                    )}
-                    {!file.aiStatus && (
+                    ) : !file.aiStatus ? (
                       <small className="muted">Ожидает AI-проверки.</small>
-                    )}
+                    ) : null}
                   </div>
-                  <div className="external-mod-row__actions">
-                    {!verdict && (
+                  {file.sampleAvailable !== false && (
+                    <div className="external-mod-row__actions">
+                      {!verdict && (
+                        <button
+                          className="secondary"
+                          type="button"
+                          disabled={fileBusy === file.sha256}
+                          aria-label={`Проверить AI-ом файл ${file.filename}`}
+                          onClick={() => void recheckFile(file)}
+                        >
+                          {fileBusy === file.sha256 ? "Проверка…" : "Проверить"}
+                        </button>
+                      )}
                       <button
                         className="secondary"
                         type="button"
                         disabled={fileBusy === file.sha256}
-                        aria-label={`Проверить AI-ом файл ${file.filename}`}
-                        onClick={() => void recheckFile(file)}
+                        aria-label={`Скачать файл ${file.filename}`}
+                        onClick={() => void downloadFile(file)}
                       >
-                        {fileBusy === file.sha256 ? "Проверка…" : "Проверить"}
+                        Скачать
                       </button>
-                    )}
-                    <button
-                      className="secondary"
-                      type="button"
-                      disabled={fileBusy === file.sha256}
-                      aria-label={`Скачать файл ${file.filename}`}
-                      onClick={() => void downloadFile(file)}
-                    >
-                      Скачать
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </article>
               );
             })}

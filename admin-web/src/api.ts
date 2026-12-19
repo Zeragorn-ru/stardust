@@ -6,6 +6,7 @@
 import type {
   Account,
   Badge,
+  BackupObject,
   BackupStatus,
   BuildCheckResult,
   BuildDetail,
@@ -616,6 +617,14 @@ export const api = {
 
   getBackupStatus(): Promise<BackupStatus> {
     return request("GET", "/api/settings/backup-status");
+  },
+
+  listBackups(): Promise<{ backups: BackupObject[] }> {
+    return request("GET", "/api/settings/backups");
+  },
+
+  deleteBackup(key: string): Promise<void> {
+    return request("DELETE", `/api/settings/backups?key=${encodeURIComponent(key)}`);
   },
 
   updateBuild(id: number, input: CreateBuildInput): Promise<void> {
