@@ -1813,7 +1813,7 @@ impl Store {
     /// Список всех бейджей.
     pub async fn list_badges(&self) -> Result<Vec<Badge>, StoreError> {
         let rows =
-            sqlx::query("SELECT id, emoji, label, description, color FROM badges ORDER BY id")
+            sqlx::query("SELECT id, emoji, label, description, color, bold FROM badges ORDER BY id")
                 .fetch_all(&self.pool)
                 .await?;
         Ok(rows
@@ -1824,6 +1824,7 @@ impl Store {
                 label: r.get("label"),
                 description: r.get("description"),
                 color: r.get("color"),
+                bold: r.get("bold"),
             })
             .collect())
     }
@@ -1835,15 +1836,17 @@ impl Store {
         label: &str,
         description: &str,
         color: &str,
+        bold: bool,
     ) -> Result<Badge, StoreError> {
         let emoji = strip_vs16(emoji);
         let row = sqlx::query(
-            "INSERT INTO badges (emoji, label, description, color) VALUES ($1, $2, $3, $4) RETURNING id, emoji, label, description, color",
+            "INSERT INTO badges (emoji, label, description, color, bold) VALUES ($1, $2, $3, $4, $5) RETURNING id, emoji, label, description, color, bold",
         )
         .bind(&emoji)
         .bind(label)
         .bind(description)
         .bind(color)
+        .bind(bold)
         .fetch_one(&self.pool)
         .await?;
         Ok(Badge {
@@ -1852,6 +1855,7 @@ impl Store {
             label: row.get("label"),
             description: row.get("description"),
             color: row.get("color"),
+            bold: row.get("bold"),
         })
     }
 
@@ -1863,16 +1867,18 @@ impl Store {
         label: &str,
         description: &str,
         color: &str,
+        bold: Option<bool>,
     ) -> Result<(), StoreError> {
         let emoji = strip_vs16(emoji);
         sqlx::query(
-            "UPDATE badges SET emoji = $2, label = $3, description = $4, color = $5 WHERE id = $1",
+            "UPDATE badges SET emoji = $2, label = $3, description = $4, color = $5, bold = COALESCE($6, bold) WHERE id = $1",
         )
         .bind(id)
         .bind(&emoji)
         .bind(label)
         .bind(description)
         .bind(color)
+        .bind(bold)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -1890,7 +1896,7 @@ impl Store {
     /// Список всех градиентов.
     pub async fn list_gradients(&self) -> Result<Vec<Gradient>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id, label, description, color_start, color_end FROM gradients ORDER BY id",
+            "SELECT id, label, description, color_start, color_end, bold FROM gradients ORDER BY id",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -1902,6 +1908,7 @@ impl Store {
                 description: r.get("description"),
                 color_start: r.get("color_start"),
                 color_end: r.get("color_end"),
+                bold: r.get("bold"),
             })
             .collect())
     }
@@ -1913,14 +1920,16 @@ impl Store {
         description: &str,
         color_start: &str,
         color_end: &str,
+        bold: bool,
     ) -> Result<Gradient, StoreError> {
         let row = sqlx::query(
-            "INSERT INTO gradients (label, description, color_start, color_end) VALUES ($1, $2, $3, $4) RETURNING id, label, description, color_start, color_end",
+            "INSERT INTO gradients (label, description, color_start, color_end, bold) VALUES ($1, $2, $3, $4, $5) RETURNING id, label, description, color_start, color_end, bold",
         )
         .bind(label)
         .bind(description)
         .bind(color_start)
         .bind(color_end)
+        .bind(bold)
         .fetch_one(&self.pool)
         .await?;
         Ok(Gradient {
@@ -1929,6 +1938,7 @@ impl Store {
             description: row.get("description"),
             color_start: row.get("color_start"),
             color_end: row.get("color_end"),
+            bold: row.get("bold"),
         })
     }
 
@@ -1940,15 +1950,17 @@ impl Store {
         description: &str,
         color_start: &str,
         color_end: &str,
+        bold: Option<bool>,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE gradients SET label = $2, description = $3, color_start = $4, color_end = $5 WHERE id = $1",
+            "UPDATE gradients SET label = $2, description = $3, color_start = $4, color_end = $5, bold = COALESCE($6, bold) WHERE id = $1",
         )
             .bind(id)
             .bind(label)
             .bind(description)
             .bind(color_start)
             .bind(color_end)
+            .bind(bold)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -1966,7 +1978,7 @@ impl Store {
     /// Доступные бейджи для игрока.
     pub async fn player_available_badges(&self, uuid: &str) -> Result<Vec<Badge>, StoreError> {
         let rows = sqlx::query(
-            "SELECT b.id, b.emoji, b.label, b.description, b.color
+            "SELECT b.id, b.emoji, b.label, b.description, b.color, b.bold
              FROM badges b
              INNER JOIN player_badges pb ON pb.badge_id = b.id
              WHERE pb.account_uuid = $1
@@ -1983,6 +1995,7 @@ impl Store {
                 label: r.get("label"),
                 description: r.get("description"),
                 color: r.get("color"),
+                bold: r.get("bold"),
             })
             .collect())
     }
@@ -2014,7 +2027,7 @@ impl Store {
         uuid: &str,
     ) -> Result<Vec<Gradient>, StoreError> {
         let rows = sqlx::query(
-            "SELECT g.id, g.label, g.description, g.color_start, g.color_end
+            "SELECT g.id, g.label, g.description, g.color_start, g.color_end, g.bold
              FROM gradients g
              INNER JOIN player_gradients pg ON pg.gradient_id = g.id
              WHERE pg.account_uuid = $1
@@ -2031,6 +2044,7 @@ impl Store {
                 description: r.get("description"),
                 color_start: r.get("color_start"),
                 color_end: r.get("color_end"),
+                bold: r.get("bold"),
             })
             .collect())
     }
@@ -2123,10 +2137,10 @@ impl Store {
         let rows = sqlx::query(
             "SELECT a.username,
                     b.id AS badge_id, b.emoji AS badge_emoji, b.label AS badge_label,
-                    b.description AS badge_description, b.color AS badge_color,
+                    b.description AS badge_description, b.color AS badge_color, b.bold AS badge_bold,
                     g.id AS gradient_id, g.label AS gradient_label,
                     g.description AS gradient_description,
-                    g.color_start AS gradient_color_start, g.color_end AS gradient_color_end
+                    g.color_start AS gradient_color_start, g.color_end AS gradient_color_end, g.bold AS gradient_bold
              FROM accounts a
              LEFT JOIN badges b ON b.id = a.active_badge_id
              LEFT JOIN gradients g ON g.id = a.active_gradient_id
@@ -2145,6 +2159,7 @@ impl Store {
                 label: row.get("badge_label"),
                 description: row.get("badge_description"),
                 color: row.get("badge_color"),
+                bold: row.get("badge_bold"),
             });
             let gradient = row.get::<Option<i32>, _>("gradient_id").map(|id| Gradient {
                 id,
@@ -2152,6 +2167,7 @@ impl Store {
                 description: row.get("gradient_description"),
                 color_start: row.get("gradient_color_start"),
                 color_end: row.get("gradient_color_end"),
+                bold: row.get("gradient_bold"),
             });
 
             let name_color = gradient.as_ref().map(|g| g.color_start.clone());
@@ -2168,10 +2184,10 @@ impl Store {
 
         let row = sqlx::query(
             "SELECT b.id AS badge_id, b.emoji AS badge_emoji, b.label AS badge_label,
-                    b.description AS badge_description, b.color AS badge_color,
+                    b.description AS badge_description, b.color AS badge_color, b.bold AS badge_bold,
                     g.id AS gradient_id, g.label AS gradient_label,
                     g.description AS gradient_description,
-                    g.color_start AS gradient_color_start, g.color_end AS gradient_color_end
+                    g.color_start AS gradient_color_start, g.color_end AS gradient_color_end, g.bold AS gradient_bold
              FROM (SELECT $1::INT AS badge_id, $2::INT AS gradient_id) ids
              LEFT JOIN badges b ON b.id = ids.badge_id
              LEFT JOIN gradients g ON g.id = ids.gradient_id",
@@ -2188,6 +2204,7 @@ impl Store {
                 label: row.get("badge_label"),
                 description: row.get("badge_description"),
                 color: row.get("badge_color"),
+                bold: row.get("badge_bold"),
             });
             account.active_gradient = row.get::<Option<i32>, _>("gradient_id").map(|id| Gradient {
                 id,
@@ -2195,6 +2212,7 @@ impl Store {
                 description: row.get("gradient_description"),
                 color_start: row.get("gradient_color_start"),
                 color_end: row.get("gradient_color_end"),
+                bold: row.get("gradient_bold"),
             });
         }
         account

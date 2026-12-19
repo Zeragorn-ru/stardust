@@ -4704,20 +4704,24 @@ input[type="radio"] {
 
 .badge-sample {
     --badge-color: var(--accent);
-    height: 32px;
+    min-height: 32px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    padding: 0 var(--space-3);
+    padding: var(--space-1) var(--space-3);
     border: 1px solid color-mix(in srgb, var(--badge-color) 42%, transparent);
     border-radius: var(--radius-pill);
     color: var(--badge-color);
     background: color-mix(in srgb, var(--badge-color) 13%, transparent);
     font-size: var(--fs-md);
-    font-weight: 800;
     line-height: 1;
-    white-space: nowrap;
+    max-width: 100%;
+}
+
+.badge-sample > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* Эмодзи бейджа в карточке-сэмпле — SVG-глиф McEmoji. */
@@ -4736,17 +4740,41 @@ input[type="radio"] {
     display: inline-flex;
     align-items: center;
     min-height: 32px;
+    min-width: 0;
     font-size: var(--fs-2xl);
     line-height: 1;
     letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
     background: linear-gradient(90deg, var(--grad-start), var(--grad-end));
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
 }
 
-.gradient-name-preview--card {
-    justify-content: flex-start;
+.cosmetic-modal {
+    max-height: calc(100dvh - 2 * var(--space-6));
+    overflow-y: auto;
+}
+
+.cosmetic-form-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+}
+
+.cosmetic-form-preview .kit-toggle {
+    min-height: var(--control-h);
+}
+
+[data-bold="true"] {
+    font-weight: 800;
+}
+
+/* У SVG-глифов нет собственного жирного начертания. */
+[data-bold="true"] .mc-emoji {
+    stroke: currentColor;
+    stroke-width: 0.25;
 }
 
 .cosmetics-grid {

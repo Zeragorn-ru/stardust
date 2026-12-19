@@ -3,8 +3,8 @@ import McEmoji from "./McEmoji";
 
 interface Props {
   name: string;
-  badge?: Pick<Badge, "emoji" | "color"> | null;
-  gradient?: Pick<Gradient, "colorStart" | "colorEnd"> | null;
+  badge?: Pick<Badge, "emoji" | "color" | "bold"> | null;
+  gradient?: Pick<Gradient, "colorStart" | "colorEnd" | "bold"> | null;
   className?: string;
 }
 
@@ -23,12 +23,12 @@ export default function MinecraftNickname({ name, badge, gradient, className }: 
         <span className="minecraft-nick__badge-wrap">
           <McEmoji
             char={badge.emoji}
-            className="minecraft-nick__badge"
+            className={"minecraft-nick__badge" + (badge.bold ? " minecraft-nick__badge--bold" : "")}
             style={{ color: badge.color }}
           />
         </span>
       )}
-      <span className="minecraft-nick__name-wrap">
+      <span className="minecraft-nick__name-wrap" style={gradient ? { fontWeight: gradient.bold ? 700 : 400 } : undefined}>
         <span className="minecraft-nick__name-shadow" aria-hidden="true">
           {name}
         </span>

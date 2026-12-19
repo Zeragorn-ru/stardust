@@ -339,6 +339,7 @@ export interface Badge {
   label: string;
   description: string;
   color: string;
+  bold: boolean;
 }
 
 export interface Gradient {
@@ -347,6 +348,7 @@ export interface Gradient {
   description: string;
   colorStart: string;
   colorEnd: string;
+  bold: boolean;
 }
 
 export interface PlayerCustomization {

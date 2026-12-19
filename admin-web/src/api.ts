@@ -782,12 +782,12 @@ export const api = {
     return request("GET", "/api/badges");
   },
 
-  createBadge(emoji: string, label: string, description: string, color: string): Promise<Badge> {
-    return request("POST", "/api/badges", { emoji, label, description, color });
+  createBadge(emoji: string, label: string, description: string, color: string, bold?: boolean): Promise<Badge> {
+    return request("POST", "/api/badges", { emoji, label, description, color, bold });
   },
 
-  updateBadge(id: number, emoji: string, label: string, description: string, color: string): Promise<void> {
-    return request("PATCH", `/api/badges/${id}`, { emoji, label, description, color });
+  updateBadge(id: number, emoji: string, label: string, description: string, color: string, bold?: boolean): Promise<void> {
+    return request("PATCH", `/api/badges/${id}`, { emoji, label, description, color, bold });
   },
 
   deleteBadge(id: number): Promise<void> {
@@ -798,12 +798,12 @@ export const api = {
     return request("GET", "/api/gradients");
   },
 
-  createGradient(label: string, description: string, colorStart: string, colorEnd: string): Promise<Gradient> {
-    return request("POST", "/api/gradients", { label, description, colorStart, colorEnd });
+  createGradient(label: string, description: string, colorStart: string, colorEnd: string, bold?: boolean): Promise<Gradient> {
+    return request("POST", "/api/gradients", { label, description, colorStart, colorEnd, bold });
   },
 
-  updateGradient(id: number, label: string, description: string, colorStart: string, colorEnd: string): Promise<void> {
-    return request("PATCH", `/api/gradients/${id}`, { label, description, colorStart, colorEnd });
+  updateGradient(id: number, label: string, description: string, colorStart: string, colorEnd: string, bold?: boolean): Promise<void> {
+    return request("PATCH", `/api/gradients/${id}`, { label, description, colorStart, colorEnd, bold });
   },
 
   deleteGradient(id: number): Promise<void> {

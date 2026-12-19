@@ -5208,6 +5208,7 @@ button.info-card__path--link:hover:not(:disabled) {
     display: inline-flex;
     flex-shrink: 0;
     margin-right: 2px;
+    font-weight: normal;
     filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.55));
 }
 .minecraft-nick__badge.mc-emoji {
@@ -5217,6 +5218,16 @@ button.info-card__path--link:hover:not(:disabled) {
 }
 .minecraft-nick__badge.mc-emoji-fallback {
     white-space: nowrap;
+}
+
+.minecraft-nick__badge--bold {
+    font-weight: bold;
+}
+/* Жирность для пиксельного SVG, на который font-weight не действует. */
+.minecraft-nick__badge--bold.mc-emoji path {
+    stroke: currentColor;
+    stroke-width: 0.65;
+    stroke-linejoin: round;
 }
 
 .minecraft-nick__name-wrap {

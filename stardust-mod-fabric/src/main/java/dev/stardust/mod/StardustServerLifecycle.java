@@ -190,7 +190,9 @@ public final class StardustServerLifecycle {
         String label = assignment != null && assignment.badgeLabel() != null && !assignment.badgeLabel().isBlank()
                 ? assignment.badgeLabel() : "Бейдж игрока";
         String color = assignment == null ? null : assignment.badgeColor();
-        String coloredBadge = colorPrefix(color) + badge + " - " + label;
+        boolean bold = assignment != null && assignment.badgeBold();
+        String prefix = colorPrefix(color);
+        String coloredBadge = prefix + (bold ? "&l" + badge + "&r" + prefix : badge) + " - " + label;
         String description = assignment != null && assignment.badgeDescription() != null
                 && !assignment.badgeDescription().isBlank()
                 ? assignment.badgeDescription() : "Персональный бейдж игрока";
@@ -202,8 +204,8 @@ public final class StardustServerLifecycle {
         String description;
         if (assignment != null && assignment.gradientLabel() != null && !assignment.gradientLabel().isBlank()) {
             title = StardustChatNotifications.parseFormattedString(
-                    StardustTabIntegration.formatGradientForChat(
-                            assignment.gradientLabel(), assignment.gradientStart(), assignment.gradientEnd()));
+                    StardustTabIntegration.formatGradient(assignment.gradientLabel(),
+                            assignment.gradientStart(), assignment.gradientEnd(), assignment.gradientBold()));
             description = assignment.gradientDescription();
         } else {
             title = Component.literal("Цвет ника").withStyle(ChatFormatting.WHITE);

@@ -12,6 +12,7 @@ import { useDialogFocus } from "../ui/useDialogFocus";
 import { useDirtyGuard } from "../ui/useDirtyGuard";
 import { Field, FieldInput } from "../ui/Field";
 import { IconPlus, IconTrash, IconPencil } from "../ui/icons";
+import { Toggle } from "../ui/kit";
 
 /** Валидный hex-цвет: #rgb или #rrggbb. */
 function isHexColor(value: string): boolean {
@@ -19,6 +20,27 @@ function isHexColor(value: string): boolean {
 }
 
 const HEX_ERROR = "Формат: #rgb или #rrggbb";
+
+function BadgeSample({ emoji, label, color, bold }: Pick<Badge, "emoji" | "label" | "color" | "bold">) {
+  return (
+    <span className="badge-sample" data-bold={bold} style={{ "--badge-color": color } as CSSProperties}>
+      <McEmoji char={emoji} />
+      <McText text={label} />
+    </span>
+  );
+}
+
+function GradientSample({ label, colorStart, colorEnd, bold }: Pick<Gradient, "label" | "colorStart" | "colorEnd" | "bold">) {
+  return (
+    <span
+      className="gradient-name-preview"
+      data-bold={bold}
+      style={{ "--grad-start": colorStart, "--grad-end": colorEnd } as CSSProperties}
+    >
+      {label}
+    </span>
+  );
+}
 
 export function CustomizationView() {
   const toast = useToast();
@@ -45,13 +67,13 @@ export function CustomizationView() {
 
   // ─── Badges CRUD ───
 
-  async function handleSaveBadge(emoji: string, label: string, description: string, color: string) {
+  async function handleSaveBadge(emoji: string, label: string, description: string, color: string, bold: boolean) {
     try {
       if (badgeModal && "badge" in badgeModal) {
-        await api.updateBadge(badgeModal.badge.id, emoji, label, description, color);
+        await api.updateBadge(badgeModal.badge.id, emoji, label, description, color, bold);
         toast.success("Бейдж обновлён");
       } else {
-        await api.createBadge(emoji, label, description, color);
+        await api.createBadge(emoji, label, description, color, bold);
         toast.success("Бейдж создан");
       }
       await load();
@@ -80,13 +102,13 @@ export function CustomizationView() {
 
   // ─── Gradients CRUD ───
 
-  async function handleSaveGradient(label: string, description: string, colorStart: string, colorEnd: string) {
+  async function handleSaveGradient(label: string, description: string, colorStart: string, colorEnd: string, bold: boolean) {
     try {
       if (gradientModal && "gradient" in gradientModal) {
-        await api.updateGradient(gradientModal.gradient.id, label, description, colorStart, colorEnd);
+        await api.updateGradient(gradientModal.gradient.id, label, description, colorStart, colorEnd, bold);
         toast.success("Градиент обновлён");
       } else {
-        await api.createGradient(label, description, colorStart, colorEnd);
+        await api.createGradient(label, description, colorStart, colorEnd, bold);
         toast.success("Градиент создан");
       }
       await load();
@@ -129,19 +151,11 @@ export function CustomizationView() {
           <h2>Как это выглядит</h2>
         </div>
         <div className="nickname-preview-row">
-          <span className="badge-sample" style={{ "--badge-color": badges[0]?.color ?? "#7dd3fc" } as CSSProperties}>
-            <McEmoji char={badges[0]?.emoji ?? "✦"} />
-            <span><McText text={badges[0]?.label ?? "VIP"} /></span>
-          </span>
-          <strong
-            className="gradient-name-preview"
-            style={{
-              "--grad-start": gradients[0]?.colorStart ?? "#7dd3fc",
-              "--grad-end": gradients[0]?.colorEnd ?? "#a78bfa",
-            } as CSSProperties}
-          >
-            StardustPlayer
-          </strong>
+          <BadgeSample {...(badges[0] ?? { emoji: "✦", label: "VIP", color: "#7dd3fc", bold: false })} />
+          <GradientSample
+            {...(gradients[0] ?? { colorStart: "#7dd3fc", colorEnd: "#a78bfa", bold: false })}
+            label="StardustPlayer"
+          />
         </div>
       </section>
 
@@ -164,11 +178,7 @@ export function CustomizationView() {
             <div className="cosmetic-card-grid">
               {badges.map((b) => (
                 <article className="cosmetic-card" key={b.id}>
-                  <div className="badge-sample" style={{ "--badge-color": b.color } as CSSProperties}>
-                    <McEmoji char={b.emoji} style={{ color: b.color }} />
-                    {/* Подпись бейджа — контент админа: эмодзи рисуем глифами. */}
-                    <span><McText text={b.label} /></span>
-                  </div>
+                  <BadgeSample {...b} />
                    <div className="cosmetic-meta">
                     <span className="color-swatch" style={{ background: b.color }} />
                      <span className="mono muted">{b.color}</span>
@@ -206,15 +216,7 @@ export function CustomizationView() {
             <div className="cosmetic-card-grid">
               {gradients.map((g) => (
                 <article className="cosmetic-card" key={g.id}>
-                  <strong
-                    className="gradient-name-preview gradient-name-preview--card"
-                    style={{
-                      "--grad-start": g.colorStart,
-                      "--grad-end": g.colorEnd,
-                    } as CSSProperties}
-                  >
-                    {g.label}
-                  </strong>
+                  <GradientSample {...g} />
                    <div className="gradient-strip" style={{ background: `linear-gradient(90deg, ${g.colorStart}, ${g.colorEnd})` }} />
                    <p className="muted">{g.description || "Без описания"}</p>
                   <div className="cosmetic-meta cosmetic-meta--split">
@@ -261,7 +263,7 @@ function BadgeModal({
   onClose,
 }: {
   initial?: Badge;
-  onSave: (emoji: string, label: string, description: string, color: string) => Promise<void>;
+  onSave: (emoji: string, label: string, description: string, color: string, bold: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   useBodyScrollLock();
@@ -269,6 +271,7 @@ function BadgeModal({
   const [label, setLabel] = useState(initial?.label ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [color, setColor] = useState(initial?.color ?? "#ffffff");
+  const [bold, setBold] = useState(initial?.bold ?? false);
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLFormElement>(null);
 
@@ -282,7 +285,8 @@ function BadgeModal({
     emoji !== (initial?.emoji ?? "") ||
     label !== (initial?.label ?? "") ||
     description !== (initial?.description ?? "") ||
-    color.trim() !== (initial?.color ?? "#ffffff");
+    color.trim() !== (initial?.color ?? "#ffffff") ||
+    bold !== (initial?.bold ?? false);
 
   const tryClose = useDirtyGuard({ isDirty: dirty, isBusy: busy, onClose });
   useDialogFocus(dialogRef, () => void tryClose());
@@ -292,7 +296,7 @@ function BadgeModal({
     if (!emoji.trim() || !label.trim() || !description.trim() || !colorValid) return;
     setBusy(true);
     try {
-      await onSave(emoji.trim(), label.trim(), description.trim(), color.trim());
+      await onSave(emoji.trim(), label.trim(), description.trim(), color.trim(), bold);
       onClose();
     } catch {
       // toast is handled in parent
@@ -303,7 +307,7 @@ function BadgeModal({
 
   return (
     <div className="modal-backdrop" onClick={() => void tryClose()}>
-      <form ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="badge-dialog-title" tabIndex={-1} onSubmit={submit} onClick={(e) => e.stopPropagation()}>
+      <form ref={dialogRef} className="modal cosmetic-modal" role="dialog" aria-modal="true" aria-labelledby="badge-dialog-title" tabIndex={-1} onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <h3 id="badge-dialog-title">{initial ? "Редактировать бейдж" : "Создать бейдж"}</h3>
         <Field label="Эмодзи">
           {(control) => (
@@ -353,6 +357,15 @@ function BadgeModal({
             />
           )}
         </Field>
+        <div className="cosmetic-form-preview">
+          <Toggle checked={bold} onChange={setBold} label="Жирное начертание" disabled={busy} />
+          <BadgeSample
+            emoji={emoji.trim() || "✦"}
+            label={label.trim() || "VIP"}
+            color={colorValid ? color.trim() : "#ffffff"}
+            bold={bold}
+          />
+        </div>
         <div className="modal-actions">
           <button type="button" onClick={() => void tryClose()} disabled={busy}>
             Отмена
@@ -372,7 +385,7 @@ function GradientModal({
   onClose,
 }: {
   initial?: Gradient;
-  onSave: (label: string, description: string, colorStart: string, colorEnd: string) => Promise<void>;
+  onSave: (label: string, description: string, colorStart: string, colorEnd: string, bold: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   useBodyScrollLock();
@@ -380,6 +393,7 @@ function GradientModal({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [colorStart, setColorStart] = useState(initial?.colorStart ?? "#ff0000");
   const [colorEnd, setColorEnd] = useState(initial?.colorEnd ?? "#ff8800");
+  const [bold, setBold] = useState(initial?.bold ?? false);
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLFormElement>(null);
 
@@ -395,7 +409,8 @@ function GradientModal({
     label !== (initial?.label ?? "") ||
     description !== (initial?.description ?? "") ||
     colorStart.trim() !== (initial?.colorStart ?? "#ff0000") ||
-    colorEnd.trim() !== (initial?.colorEnd ?? "#ff8800");
+    colorEnd.trim() !== (initial?.colorEnd ?? "#ff8800") ||
+    bold !== (initial?.bold ?? false);
 
   const tryClose = useDirtyGuard({ isDirty: dirty, isBusy: busy, onClose });
   useDialogFocus(dialogRef, () => void tryClose());
@@ -405,7 +420,7 @@ function GradientModal({
     if (!label.trim() || !description.trim() || !startValid || !endValid) return;
     setBusy(true);
     try {
-      await onSave(label.trim(), description.trim(), colorStart.trim(), colorEnd.trim());
+      await onSave(label.trim(), description.trim(), colorStart.trim(), colorEnd.trim(), bold);
       onClose();
     } catch {
       // toast is handled in parent
@@ -416,7 +431,7 @@ function GradientModal({
 
   return (
     <div className="modal-backdrop" onClick={() => void tryClose()}>
-      <form ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="gradient-dialog-title" tabIndex={-1} onSubmit={submit} onClick={(e) => e.stopPropagation()}>
+      <form ref={dialogRef} className="modal cosmetic-modal" role="dialog" aria-modal="true" aria-labelledby="gradient-dialog-title" tabIndex={-1} onSubmit={submit} onClick={(e) => e.stopPropagation()}>
         <h3 id="gradient-dialog-title">{initial ? "Редактировать градиент" : "Создать градиент"}</h3>
         <Field label="Название">
           {(control) => (
@@ -467,6 +482,15 @@ function GradientModal({
             />
           )}
         </Field>
+        <div className="cosmetic-form-preview">
+          <Toggle checked={bold} onChange={setBold} label="Жирное начертание" disabled={busy} />
+          <GradientSample
+            label="StardustPlayer"
+            colorStart={startValid ? colorStart.trim() : "#ff0000"}
+            colorEnd={endValid ? colorEnd.trim() : "#ff8800"}
+            bold={bold}
+          />
+        </div>
         <div className="modal-actions">
           <button type="button" onClick={() => void tryClose()} disabled={busy}>
             Отмена

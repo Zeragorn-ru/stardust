@@ -7136,6 +7136,7 @@ struct BadgeInput {
     label: String,
     description: String,
     color: String,
+    bold: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -7145,6 +7146,7 @@ struct GradientInput {
     description: String,
     color_start: String,
     color_end: String,
+    bold: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -7176,7 +7178,13 @@ async fn create_badge(
     require_admin(&state, &headers).await?;
     let badge = state
         .store
-        .create_badge(&input.emoji, &input.label, &input.description, &input.color)
+        .create_badge(
+            &input.emoji,
+            &input.label,
+            &input.description,
+            &input.color,
+            input.bold.unwrap_or_default(),
+        )
         .await
         .map_err(map_store)?;
     Ok(Json(badge))
@@ -7197,6 +7205,7 @@ async fn update_badge(
             &input.label,
             &input.description,
             &input.color,
+            input.bold,
         )
         .await
         .map_err(map_store)?;
@@ -7235,6 +7244,7 @@ async fn create_gradient(
             &input.description,
             &input.color_start,
             &input.color_end,
+            input.bold.unwrap_or_default(),
         )
         .await
         .map_err(map_store)?;
@@ -7256,6 +7266,7 @@ async fn update_gradient(
             &input.description,
             &input.color_start,
             &input.color_end,
+            input.bold,
         )
         .await
         .map_err(map_store)?;

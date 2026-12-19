@@ -7,9 +7,9 @@ export interface PlayerProfile {
   /** Имя игрока. */
   name: string;
   /** Активный бейдж (эмодзи-префикс), если выбран. */
-  activeBadge?: { id: number; emoji: string; color: string } | null;
+  activeBadge?: Pick<Badge, "id" | "emoji" | "color" | "bold"> | null;
   /** Активный градиент (раскраска ника), если выбран. */
-  activeGradient?: { id: number; colorStart: string; colorEnd: string } | null;
+  activeGradient?: Pick<Gradient, "id" | "colorStart" | "colorEnd" | "bold"> | null;
   /** Активный бан на подключение к Minecraft-серверу. Лаунчер доступен. */
   ban?: BanInfo | null;
   /** Время последней прочитанной новости (ISO). */
@@ -28,6 +28,7 @@ export interface Badge {
   emoji: string;
   label: string;
   color: string;
+  bold?: boolean;
 }
 
 /** Градиент для выбора. */
@@ -36,6 +37,7 @@ export interface Gradient {
   label: string;
   colorStart: string;
   colorEnd: string;
+  bold?: boolean;
 }
 
 /** Информация о кастомизации игрока. */

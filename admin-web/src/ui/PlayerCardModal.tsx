@@ -396,6 +396,9 @@ function BadgesTab({
     return <div className="muted" style={{ padding: 16 }}><span className="spinner" /> Загрузка…</div>;
   }
 
+  const activeBadge = data.availableBadges.find((b) => b.id === data.activeBadgeId);
+  const activeGradient = data.availableGradients.find((g) => g.id === data.activeGradientId);
+
   return (
     <div className="pc-badges">
       {/* Бейджи — чекбоксы + radio для активного */}
@@ -415,8 +418,8 @@ function BadgesTab({
                     checked={owned}
                     onChange={() => toggleBadge(b.id)}
                   />
-                  <McEmoji char={b.emoji} />
-                  <span className="pc-check-label"><McText text={b.label} /></span>
+                  <span data-bold={b.bold}><McEmoji char={b.emoji} /></span>
+                  <span className="pc-check-label" data-bold={b.bold}><McText text={b.label} /></span>
                   {owned && (
                     <button
                       type="button"
@@ -461,7 +464,7 @@ function BadgesTab({
                     className="pc-check-swatch"
                     style={{ background: `linear-gradient(90deg, ${g.colorStart}, ${g.colorEnd})` }}
                   />
-                  <span className="pc-check-label"><McText text={g.label} /></span>
+                  <span className="pc-check-label" data-bold={g.bold}><McText text={g.label} /></span>
                   {owned && (
                     <button
                       type="button"
@@ -488,27 +491,28 @@ function BadgesTab({
       {/* Превью */}
       <div className="pc-preview">
         <span style={{ fontSize: 12, color: "var(--muted)" }}>Превью:</span>
-        <span style={{ fontWeight: 600 }}>
-          {data.activeBadgeId != null && (
-            <McEmoji
-              char={data.availableBadges.find((b) => b.id === data.activeBadgeId)?.emoji ?? ""}
-              style={{ color: data.availableBadges.find((b) => b.id === data.activeBadgeId)?.color }}
-            />
+        <span>
+          {activeBadge && (
+            <span data-bold={activeBadge.bold}>
+              <McEmoji char={activeBadge.emoji} style={{ color: activeBadge.color }} />
+            </span>
           )}
-          {splitMcText(account.username).map((part, index) =>
-            typeof part === "string" && data.activeGradientId != null ? (
-              <span
-                key={index}
-                style={{
-                  background: `linear-gradient(90deg, ${data.availableGradients.find((g) => g.id === data.activeGradientId)?.colorStart}, ${data.availableGradients.find((g) => g.id === data.activeGradientId)?.colorEnd})`,
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
-                }}
-              >
-                {part}
-              </span>
-            ) : part,
-          )}
+          <span data-bold={activeGradient?.bold} style={activeGradient ? undefined : { fontWeight: 600 }}>
+            {splitMcText(account.username).map((part, index) =>
+              typeof part === "string" && activeGradient ? (
+                <span
+                  key={index}
+                  style={{
+                    background: `linear-gradient(90deg, ${activeGradient.colorStart}, ${activeGradient.colorEnd})`,
+                    WebkitBackgroundClip: "text",
+                    WebkitTextFillColor: "transparent",
+                  }}
+                >
+                  {part}
+                </span>
+              ) : part,
+            )}
+          </span>
         </span>
       </div>
 

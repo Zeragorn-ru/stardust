@@ -2444,12 +2444,14 @@ async fn server_customization(
                 badge: badge.as_ref().map(|b| b.emoji.clone()),
                 badge_label: badge.as_ref().map(|b| b.label.clone()),
                 badge_description: badge.as_ref().map(|b| b.description.clone()),
+                badge_bold: badge.as_ref().is_some_and(|b| b.bold),
                 badge_color: badge.map(|b| b.color),
                 name_color,
                 gradient_label: gradient.as_ref().map(|g| g.label.clone()),
                 gradient_description: gradient.as_ref().map(|g| g.description.clone()),
                 gradient_start: gradient.as_ref().map(|g| g.color_start.clone()),
-                gradient_end: gradient.map(|g| g.color_end.clone()),
+                gradient_bold: gradient.as_ref().is_some_and(|g| g.bold),
+                gradient_end: gradient.map(|g| g.color_end),
             };
             (name, sc)
         })
