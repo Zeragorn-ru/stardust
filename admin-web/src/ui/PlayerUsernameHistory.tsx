@@ -43,7 +43,11 @@ export function PlayerUsernameHistory({ uuid }: { uuid: string }) {
             {history.entries.map(({ id, username, recordedAt }) => (
               <tr key={id}>
                 <td><McText text={username} /></td>
-                <td><time dateTime={recordedAt}>{formatDateTime(recordedAt)}</time></td>
+                <td>
+                  <time dateTime={recordedAt}>
+                    {formatDateTime(recordedAt, { day: "2-digit", month: "2-digit", year: "numeric" })}
+                  </time>
+                </td>
               </tr>
             ))}
           </tbody>

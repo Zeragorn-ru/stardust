@@ -1,9 +1,9 @@
-// Модальное окно карточки игрока с вкладками: Общее, Бейджи, Действия.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Модальное окно карточки игрока: Общее, Скин, Бейджи, Действия.
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError } from "../api";
 import type { Account, Badge, Gradient, PlayerStats } from "../types";
 import { useBodyScrollLock } from "../ui/useBodyScrollLock";
-import { useDialogFocus } from "../ui/useDialogFocus";
 import { SkinHead } from "../ui/SkinHead";
 import { useConfirm, useToast } from "./feedback";
 import { Button } from "./shadcn";
@@ -13,6 +13,8 @@ import { PlayerUsernameHistory } from "./PlayerUsernameHistory";
 import { formatDateTime, formatPlaytime } from "../format";
 import McEmoji from "../emoji/McEmoji";
 import { McText, splitMcText } from "./McText";
+import { IconClose } from "./icons";
+import "./PlayerCardModal.css";
 
 type Tab = "info" | "skin" | "badges" | "actions";
 
@@ -39,8 +41,22 @@ interface Props {
 
 export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpdated, onDeleted }: Props) {
   const [tab, setTab] = useState<Tab>("info");
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const panelId = useId();
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock();
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   // Правки в вкладках Actions/Badges не должны теряться от случайного
   // Escape/подложки: карточка в целом закрывается через tryClose (план 4.4).
@@ -55,57 +71,79 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
   // Смена вкладки размонтирует редактируемую вкладку: её черновик уже
   // не спасти закрытием карточки, поэтому сигнал dirty сбрасываем.
   function switchTab(next: Tab) {
+    if (next === tab) return;
     setInfoDirty(false);
     setTab(next);
+    if (panelRef.current) panelRef.current.scrollTop = 0;
   }
 
-  // Клавиатурная навигация tablist: Left/Right/Home/End перебирают
-  // вкладки без выхода из контейнера, Tab уводит фокус дальше по диалогу.
+  // Автоматическая активация: фокус следует за выбранной вкладкой.
   function onTabsKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     const keys = TAB_KEYS;
     const idx = keys.indexOf(tab);
-    if (e.key === "ArrowRight") {
+    let next: Tab;
+    switch (e.key) {
+      case "ArrowRight": next = keys[(idx + 1) % keys.length]; break;
+      case "ArrowLeft": next = keys[(idx - 1 + keys.length) % keys.length]; break;
+      case "Home": next = keys[0]; break;
+      case "End": next = keys[keys.length - 1]; break;
+      default: return;
+    }
+    e.preventDefault();
+    switchTab(next);
+    tabRefs.current[next]?.focus();
+  }
+
+  function onDialogKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      void tryClose();
+    }
+    if (e.key !== "Tab" || e.defaultPrevented) return;
+
+    // summary — нативный контрол; скрытые строки закрытой истории и
+    // неактивные вкладки не должны попадать в цикл фокуса.
+    const focusable = [...e.currentTarget.querySelectorAll<HTMLElement>(
+      "button, input:not([type=hidden]), select, textarea, a[href], summary, [tabindex]",
+    )].filter((el) => !el.matches(":disabled, [tabindex='-1']") && el.getClientRects().length > 0);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && e.target === first && last) {
       e.preventDefault();
-      switchTab(keys[(idx + 1) % keys.length]);
-    } else if (e.key === "ArrowLeft") {
+      last.focus();
+    } else if (!e.shiftKey && e.target === last && first) {
       e.preventDefault();
-      switchTab(keys[(idx - 1 + keys.length) % keys.length]);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      switchTab(keys[0]);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      switchTab(keys[keys.length - 1]);
+      first.focus();
     }
   }
 
-  useDialogFocus(dialogRef, () => void tryClose());
-
-  return (
-    <div className="modal-backdrop" onClick={() => void tryClose()}>
+  // Подложка привязана к экрану, а не к анимируемому контейнеру страницы.
+  return createPortal(
+    <div className="player-card-backdrop" onClick={(e) => {
+      e.stopPropagation();
+      if (e.target === e.currentTarget) void tryClose();
+    }}>
       <div
-        ref={dialogRef}
-        className="modal modal-wide player-card-modal"
+        className="player-card-modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="player-card-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
+        aria-labelledby={titleId}
+        onKeyDown={onDialogKeyDown}
       >
         {/* Шапка */}
-        <div className="pc-head">
-          <SkinHead uuid={account.uuid} username={account.username} size={48} />
+        <header className="pc-head">
+          <div className="pc-head__avatar">
+            <SkinHead uuid={account.uuid} username={account.username} size={48} />
+          </div>
           <div className="pc-head__text">
             {/* Ник — контент игрока: эмодзи рисуем пиксель-глифами. */}
-            <div className="pc-head__name" id="player-card-title"><McText text={account.username} /></div>
-            <div className="pc-head__uuid">
-              {account.uuid}
-            </div>
+            <h2 className="pc-head__name" id={titleId}><McText text={account.username} /></h2>
+            <div className="pc-head__uuid">{account.uuid}</div>
           </div>
-          <button className="icon-only pc-close" onClick={() => void tryClose()} aria-label="Закрыть">
-            ×
+          <button ref={closeRef} type="button" className="pc-close" onClick={() => void tryClose()} aria-label="Закрыть карточку игрока">
+            <IconClose size={20} />
           </button>
-        </div>
+        </header>
 
         {/* Вкладки — tablist: стрелки/Home/End перебирают вкладки,
             неактивные уходят из tab-порядка (классический паттерн ARIA). */}
@@ -122,9 +160,10 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
                 key={key}
                 type="button"
                 role="tab"
-                id={`pc-tab-${key}`}
+                ref={(el) => { tabRefs.current[key] = el; }}
+                id={`${panelId}-${key}`}
                 aria-selected={selected}
-                aria-controls="pc-tabpanel"
+                aria-controls={panelId}
                 tabIndex={selected ? 0 : -1}
                 className={"pc-tab" + (selected ? " active" : "")}
                 onClick={() => switchTab(key)}
@@ -137,10 +176,12 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
 
         {/* Контент — единая панель вкладок (role=tabpanel). */}
         <div
+          ref={panelRef}
           className="pc-body"
           role="tabpanel"
-          id="pc-tabpanel"
-          aria-labelledby={`pc-tab-${tab}`}
+          id={panelId}
+          aria-labelledby={`${panelId}-${tab}`}
+          tabIndex={0}
         >
           {tab === "info" && (
             <InfoTab account={account} stats={stats} />
@@ -163,7 +204,8 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -172,71 +214,49 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
 function InfoTab({ account, stats }: { account: Account; stats?: PlayerStats }) {
   return (
     <div className="pc-info">
-      <table className="pc-info-table">
-        <tbody>
-          <tr>
-            <td className="muted">Роль</td>
-            <td>
-              {account.isAdmin ? (
-                <span className="badge admin">админ</span>
-              ) : (
-                <span className="badge">игрок</span>
-              )}
-            </td>
-          </tr>
-          <tr>
-            <td className="muted">Telegram</td>
-            <td>
-              {account.telegramLinked ? (
-                <span className="badge admin">привязан</span>
-              ) : (
-                <span className="badge muted">нет</span>
-              )}
-            </td>
-          </tr>
-          <tr>
-            <td className="muted">Бан</td>
-            <td>
-              {account.banned ? (
-                <span className="badge banned">
-                   забанен{account.bannedUntil ? ` до ${formatDateTime(account.bannedUntil)}` : " навсегда"}
-                </span>
-              ) : (
-                <span className="badge">нет</span>
-              )}
-            </td>
-          </tr>
-          {account.banned && (
-            <tr>
-              <td className="muted">Причина бана</td>
-              <td>
-                {account.banReason ?? <span className="muted">не указана</span>}
-              </td>
-            </tr>
-          )}
-          {stats ? (
-            <>
-              <tr>
-                <td className="muted">Время в игре</td>
-                <td>{formatPlaytime(stats.playtimeSeconds)}</td>
-              </tr>
-              <tr>
-                <td className="muted">Последний заход</td>
-                <td>
-                   {stats.lastJoinedAt
-                     ? formatDateTime(stats.lastJoinedAt)
-                    : "—"}
-                </td>
-              </tr>
-            </>
-          ) : (
-            <tr>
-              <td className="muted">Статистика</td>
-              <td className="muted">недоступна</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      <dl className="pc-facts">
+        <div>
+          <dt>Роль</dt>
+          <dd>{account.isAdmin ? "Администратор" : "Игрок"}</dd>
+        </div>
+        <div>
+          <dt>Telegram</dt>
+          <dd>{account.telegramLinked ? "Привязан" : "Не привязан"}</dd>
+        </div>
+        <div>
+          <dt>Бан</dt>
+          <dd className={account.banned ? "pc-facts__danger" : undefined}>
+            {!account.banned ? "Нет" : account.bannedUntil ? (
+              <>До <time dateTime={account.bannedUntil}>{formatDateTime(account.bannedUntil)}</time></>
+            ) : "Навсегда"}
+          </dd>
+        </div>
+        {account.banned && (
+          <div>
+            <dt>Причина бана</dt>
+            <dd>{account.banReason ?? "Не указана"}</dd>
+          </div>
+        )}
+        {stats ? (
+          <>
+            <div>
+              <dt>Время в игре</dt>
+              <dd>{formatPlaytime(stats.playtimeSeconds)}</dd>
+            </div>
+            <div>
+              <dt>Последний заход</dt>
+              <dd>{stats.lastJoinedAt ? (
+                <time dateTime={stats.lastJoinedAt}>{formatDateTime(stats.lastJoinedAt)}</time>
+              ) : "Нет данных"}</dd>
+            </div>
+          </>
+        ) : (
+          <div>
+            <dt>Статистика</dt>
+            <dd>Недоступна</dd>
+          </div>
+        )}
+      </dl>
       <PlayerUsernameHistory key={account.uuid} uuid={account.uuid} />
     </div>
   );
@@ -402,6 +422,7 @@ function BadgesTab({
                       type="button"
                       className={"pc-active-toggle" + (active ? " active" : "")}
                       aria-pressed={active}
+                      aria-label={`Активный бейдж: ${b.label}`}
                       title={active ? "Активный бейдж" : "Сделать активным"}
                       onClick={(e) => {
                         e.preventDefault();
@@ -446,6 +467,7 @@ function BadgesTab({
                       type="button"
                       className={"pc-active-toggle" + (active ? " active" : "")}
                       aria-pressed={active}
+                      aria-label={`Активный градиент: ${g.label}`}
                       title={active ? "Активный градиент" : "Сделать активным"}
                       onClick={(e) => {
                         e.preventDefault();
@@ -517,6 +539,7 @@ function ActionsTab({
 }) {
   const confirm = useConfirm();
   const toast = useToast();
+  const fieldId = useId();
   const [busy, setBusy] = useState(false);
   const [username, setUsername] = useState(account.username);
   const [password, setPassword] = useState("");
@@ -688,8 +711,9 @@ function ActionsTab({
       {/* Смена ника */}
       <form onSubmit={handleRename} className="pc-action-form">
         <div className="pc-action-field">
-          <label>Сменить ник</label>
+          <label htmlFor={`${fieldId}-username`}>Сменить ник</label>
           <input
+            id={`${fieldId}-username`}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Новый ник"
@@ -704,8 +728,9 @@ function ActionsTab({
       {/* Сброс пароля */}
       <form onSubmit={handleResetPassword} className="pc-action-form">
         <div className="pc-action-field">
-          <label>Сбросить пароль</label>
+          <label htmlFor={`${fieldId}-password`}>Сбросить пароль</label>
           <input
+            id={`${fieldId}-password`}
             type="password"
             autoComplete="new-password"
             value={password}
@@ -739,13 +764,15 @@ function ActionsTab({
 
       {/* Редактор наигранного времени */}
       <form onSubmit={handleSetPlaytime} className="pc-action-form pc-action-form--stacked">
-        <div className="pc-section-title">Наигранное время</div>
-        <p className="muted pc-action-note">
+        <label className="pc-section-title" htmlFor={`${fieldId}-playtime`}>Наигранное время</label>
+        <p className="muted pc-action-note" id={`${fieldId}-playtime-note`}>
           Установите абсолютное время в секундах. Пустое значение обнулит счётчик.
           После синхронизации из SFTP время будет перезаписано.
         </p>
         <div className="pc-playtime-inputs">
           <input
+            id={`${fieldId}-playtime`}
+            aria-describedby={`${fieldId}-playtime-note`}
             type="number"
             min="0"
             step="1"
@@ -767,10 +794,11 @@ function ActionsTab({
               Администратора нельзя забанить/удалить — сначала снимите права.
             </p>
           )}
-          <div className="pc-ban-radios">
+          <div className="pc-ban-radios" role="group" aria-label="Тип бана">
             <label className="checkbox-row">
               <input
                 type="radio"
+                name={`${fieldId}-ban-mode`}
                 checked={banMode === "forever"}
                 onChange={() => setBanMode("forever")}
                 disabled={busy || account.isAdmin}
@@ -780,6 +808,7 @@ function ActionsTab({
             <label className="checkbox-row">
               <input
                 type="radio"
+                name={`${fieldId}-ban-mode`}
                 checked={banMode === "temporary"}
                 onChange={() => setBanMode("temporary")}
                 disabled={busy || account.isAdmin}
@@ -791,8 +820,9 @@ function ActionsTab({
           {banMode === "temporary" && (
             <div className="pc-action-form">
               <div className="pc-action-field">
-                <label>Срок</label>
+                <label htmlFor={`${fieldId}-duration`}>Срок</label>
                 <input
+                  id={`${fieldId}-duration`}
                   type="number"
                   min="1"
                   step="1"
@@ -802,8 +832,9 @@ function ActionsTab({
                 />
               </div>
               <div className="pc-action-field">
-                <label>Единицы</label>
+                <label htmlFor={`${fieldId}-unit`}>Единицы</label>
                 <select
+                  id={`${fieldId}-unit`}
                   value={banDurationUnit}
                   onChange={(e) => setBanDurationUnit(e.target.value as "hours" | "days" | "weeks")}
                   disabled={busy || account.isAdmin}
@@ -818,8 +849,9 @@ function ActionsTab({
 
           <div className="pc-action-form">
           <div className="pc-action-field">
-            <label>Забанить игрока</label>
+            <label htmlFor={`${fieldId}-ban-reason`}>Забанить игрока</label>
             <input
+              id={`${fieldId}-ban-reason`}
               value={banReason}
               onChange={(e) => setBanReason(e.target.value)}
               placeholder="Причина бана (необязательно)"

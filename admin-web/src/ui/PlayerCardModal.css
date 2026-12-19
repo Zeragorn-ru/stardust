@@ -1,0 +1,269 @@
+.player-card-backdrop {
+    --pc-gutter: 24px;
+    --pc-top: max(var(--pc-gutter), env(safe-area-inset-top, 0px));
+    --pc-bottom: max(var(--pc-gutter), env(safe-area-inset-bottom, 0px));
+    position: fixed;
+    inset: 0;
+    z-index: 899; /* Под общим диалогом подтверждения (900). */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--pc-top) max(var(--pc-gutter), env(safe-area-inset-right, 0px))
+        var(--pc-bottom) max(var(--pc-gutter), env(safe-area-inset-left, 0px));
+    background: rgb(0 0 0 / 66%);
+}
+
+.player-card-backdrop .player-card-modal {
+    --pc-inset: 20px;
+    display: flex;
+    flex-direction: column;
+    width: min(100%, 560px);
+    max-height: min(760px, calc(100vh - var(--pc-top) - var(--pc-bottom)));
+    max-height: min(760px, calc(100dvh - var(--pc-top) - var(--pc-bottom)));
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--panel);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+
+.player-card-modal .pc-head {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 14px var(--pc-inset) 10px;
+    background: var(--panel-2);
+}
+
+.player-card-modal .pc-head__avatar {
+    display: grid;
+    padding: 3px;
+    background: var(--bg-deep);
+    border: 1px solid var(--border-strong);
+    box-shadow: inset 0 -2px var(--highlight);
+}
+
+.player-card-modal .pc-head__avatar .skin-head {
+    border: 0;
+    border-radius: 0;
+}
+
+.player-card-modal .pc-head__name {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-xl);
+    font-weight: 750;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+}
+
+.player-card-modal .pc-head__uuid {
+    margin-top: 4px;
+    font-size: var(--fs-xs, 12px);
+    line-height: 1.35;
+}
+
+.player-card-modal .pc-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    align-self: start;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--muted);
+}
+
+.player-card-modal .pc-close:hover:not(:disabled),
+.player-card-modal .pc-tab:hover:not(:disabled) {
+    background: var(--panel-3);
+    color: var(--text);
+}
+
+.player-card-modal .pc-tabs {
+    position: static;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    padding: 0 var(--pc-inset);
+    border-radius: 0;
+    border-bottom: 1px solid var(--border-strong);
+    background: var(--panel-2);
+}
+
+.player-card-modal .pc-tab {
+    min-width: 0;
+    min-height: 44px;
+    padding: 5px 2px;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    box-shadow: inset 0 -2px transparent;
+    font-size: var(--fs-sm);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.player-card-modal .pc-tab[aria-selected="true"] {
+    background: transparent;
+    color: var(--accent);
+    box-shadow: inset 0 -2px var(--accent);
+    font-weight: 750;
+}
+
+.player-card-modal .pc-body {
+    min-height: 0;
+    padding: 12px var(--pc-inset) 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px;
+}
+
+.player-card-modal :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.player-card-modal .pc-tab:focus-visible,
+.player-card-modal .pc-body:focus-visible {
+    outline-offset: -3px;
+}
+
+.player-card-modal .pc-facts {
+    margin: 0;
+    font-size: var(--fs-md);
+    line-height: 1.4;
+}
+
+.player-card-modal .pc-facts > div {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    align-items: baseline;
+    gap: 10px;
+    padding-block: 7px;
+    border-bottom: 1px solid var(--hairline);
+    overflow-wrap: anywhere;
+}
+
+.player-card-modal .pc-facts dt {
+    color: var(--muted);
+}
+
+.player-card-modal .pc-facts dd {
+    margin: 0;
+    font-weight: 600;
+}
+
+.player-card-modal .pc-facts__danger {
+    color: var(--danger-text);
+}
+
+.player-card-modal .pc-username-history {
+    margin-top: 12px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--panel-2);
+}
+
+.player-card-modal .pc-username-history > summary {
+    display: list-item;
+    align-content: center;
+    min-height: 44px;
+    width: 100%;
+    font-size: var(--fs-md);
+}
+
+.player-card-modal .pc-username-history > summary::marker {
+    color: var(--accent);
+}
+
+.player-card-modal .pc-username-history[open] {
+    padding-bottom: 12px;
+}
+
+/* На телефонах общие стили превращают таблицы в отдельные карточки строк.
+   Для журнала сохраняем нативные столбцы и их заголовки. */
+.player-card-modal table.pc-username-history__table {
+    display: table;
+    table-layout: fixed;
+    margin: 0;
+}
+
+.player-card-modal .pc-username-history__table thead { display: table-header-group; }
+.player-card-modal .pc-username-history__table tbody { display: table-row-group; }
+.player-card-modal .pc-username-history__table tr {
+    display: table-row;
+    border: 0;
+    background: transparent;
+}
+
+.player-card-modal .pc-username-history__table :is(th, td) {
+    display: table-cell;
+    width: auto;
+    padding: 7px 0;
+    text-align: left;
+    vertical-align: top;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.player-card-modal .pc-username-history__table :is(th, td):last-child {
+    width: 8.5rem;
+    padding-inline-start: 8px;
+}
+
+.player-card-modal .pc-username-history__table time {
+    font-variant-numeric: tabular-nums;
+}
+
+.player-card-modal .pc-username-history > button {
+    margin-top: 10px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
+
+@media (max-width: 640px) {
+    .player-card-backdrop {
+        --pc-gutter: 8px;
+        justify-content: flex-start;
+    }
+
+    .player-card-backdrop .player-card-modal {
+        --pc-inset: 12px;
+    }
+
+    .player-card-modal .pc-head {
+        gap: 8px;
+    }
+
+    .player-card-modal :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+        font-size: 16px; /* iOS не увеличивает окно при фокусе на поле. */
+    }
+
+    .player-card-modal :is(.pc-badges, .pc-actions-container, .pc-skin-tab) button {
+        min-height: 44px;
+    }
+
+    .player-card-modal .pc-active-toggle {
+        min-width: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .player-card-modal .pc-tab {
+        transition: none;
+    }
+}

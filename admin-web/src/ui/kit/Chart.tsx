@@ -1,195 +1,260 @@
-// Chart — SVG-график онлайна с честной временной осью.
-//
-// Главный фикс OverviewView: там X позиция точки — индекс в массиве,
-// поэтому пробелы в телеметрии сжимались и график врал. Здесь X всегда
-// считается из timestamp в фиксированном окне (по умолчанию 24 ч);
-// null-значения разрывают линию, а не рисуются нулями.
-
-import { useEffect, useMemo, useRef, useState } from "react";
-import { formatTelemetryTime } from "../../format";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+import "./chart.css";
 
 export interface ChartPoint {
-  /** Unix-время в миллисекундах. */
-  t: number;
-  /** null = нет данных в этот момент (разрыв линии, не ноль). */
-  v: number | null;
-}
-
-export interface ChartProps {
-  points: ChartPoint[];
-  /** Ширина окна в часах (окно [конец − hours, конец]). */
-  hours?: number;
-  height?: number;
-  unit?: string;
-  ariaLabel: string;
-}
-
-const PAD = { top: 12, right: 12, bottom: 22, left: 36 };
-
-/** «Круглый» максимум шкалы Y, не меньше 4. */
-function niceMax(raw: number): number {
-  const min = 4;
-  const value = Math.max(min, raw);
-  const pow = Math.pow(10, Math.floor(Math.log10(value)));
-  for (const step of [1, 2, 4, 5, 10]) {
-    if (step * pow >= value) return step * pow;
-  }
-  return 10 * pow;
-}
-
-function formatTick(h: number): string {
-  const date = new Date(h);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-interface Hover {
-  x: number;
-  y: number;
-  cx: number;
-  cy: number;
   t: number;
   v: number;
 }
 
-export function Chart({ points, hours = 24, height = 220, unit = "", ariaLabel }: ChartProps) {
-  const wrapRef = useRef<HTMLDivElement>(null);
+export interface ChartProps {
+  points: ChartPoint[];
+  start: number;
+  end: number;
+  maxGapMs: number;
+  height?: number;
+  ariaLabel: string;
+}
+
+const HOUR_MS = 3_600_000;
+const TABLE_PAGE_SIZE = 100;
+const tickTime = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const tickDate = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit" });
+const fullTime = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+function lowerBound(points: ChartPoint[], time: number) {
+  let left = 0;
+  let right = points.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (points[mid].t < time) left = mid + 1;
+    else right = mid;
+  }
+  return left;
+}
+
+function pointAt(points: ChartPoint[], time: number, maxGapMs: number) {
+  const next = lowerBound(points, time);
+  const a = points[next - 1];
+  const b = points[next];
+  const distanceA = a ? time - a.t : Infinity;
+  const distanceB = b ? b.t - time : Infinity;
+  const distance = Math.min(distanceA, distanceB);
+  // Не привязываем курсор через пустой интервал к замеру на другом его конце.
+  return distance <= maxGapMs / 2 ? (distanceA < distanceB ? a : b) : undefined;
+}
+
+function axisStep(peak: number) {
+  const target = peak / 4;
+  const scale = 10 ** Math.max(0, Math.floor(Math.log10(target || 1)));
+  return ([1, 2, 5, 10].find((step) => step * scale >= target) ?? 10) * scale;
+}
+
+export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }: ChartProps) {
+  const plotRef = useRef<HTMLDivElement>(null);
+  const touch = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
+  const hintId = useId();
   const [width, setWidth] = useState(0);
-  const [hover, setHover] = useState<Hover | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+
+  const latest = points[points.length - 1];
+  const hasPoints = points.length > 0;
+  const time = preview ?? (chosen !== null && chosen >= start && chosen <= end ? chosen : latest?.t);
+  const point = time === undefined ? undefined : pointAt(points, time, maxGapMs);
+  const selectedTime = point?.t ?? time;
 
   useEffect(() => {
-    const element = wrapRef.current;
+    const element = plotRef.current;
     if (!element) return;
-    const observer = new ResizeObserver((entries) => {
-      const next = entries[0]?.contentRect.width;
-      if (next) setWidth(Math.round(next));
-    });
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hasPoints]);
 
   const geometry = useMemo(() => {
-    if (width <= 0) return null;
-    const filled = points.filter((point) => point.v != null) as { t: number; v: number }[];
-    const innerWidth = width - PAD.left - PAD.right;
-    const innerHeight = height - PAD.top - PAD.bottom;
-    const times = points.map((point) => point.t);
-    const now = Date.now();
-    const end = Math.max(now, ...times, 0);
-    const start = end - hours * 3_600_000;
-    const yMax = niceMax(Math.max(...filled.map((point) => point.v), 0) * 1.1);
-    const x = (t: number) => PAD.left + ((t - start) / (end - start)) * innerWidth;
-    const y = (v: number) => PAD.top + (1 - v / yMax) * innerHeight;
+    if (width <= 0 || !latest) return null;
+    const peak = points.reduce((max, { v }) => Math.max(max, v), 0);
+    const step = axisStep(peak);
+    const top = 16;
+    const bottom = height - 43;
+    const intervals = Math.max(1, Math.ceil(peak / step));
+    const left = Math.max(28, String(step * intervals).length * 9 + 9);
+    const right = width - 12;
+    const x = (t: number) => left + ((t - start) / (end - start)) * (right - left);
+    const y = (v: number) => bottom - (v / (step * intervals)) * (bottom - top);
+    const yTicks = Array.from({ length: intervals + 1 }, (_, i) => i * step);
 
-    // Отрезки линии: непрерывные прогоны ненулевых данных; null рвёт линию.
-    const segments: { t: number; v: number }[][] = [];
-    let current: { t: number; v: number }[] = [];
+    const xTicks: number[] = [];
+    const tickStep = (end - start <= 3 * HOUR_MS ? 1 : right - left < 400 ? 6 : 4) * HOUR_MS;
+    // Выравниваем по локальным часам (в том числе в поясах со смещением на полчаса).
+    const offset = new Date(start).getTimezoneOffset() * 60_000;
+    for (let t = Math.ceil((start - offset) / tickStep) * tickStep + offset; t <= end; t += tickStep) {
+      if (x(t) >= 26 && x(t) <= width - 26) xTicks.push(t);
+    }
+
+    const segments: ChartPoint[][] = [];
+    let segment: ChartPoint[] = [];
     for (const point of points) {
-      if (point.v == null) {
-        if (current.length > 0) segments.push(current);
-        current = [];
-      } else {
-        current.push({ t: point.t, v: point.v });
+      const previous = segment[segment.length - 1];
+      if (previous && point.t - previous.t > maxGapMs) {
+        segments.push(segment);
+        segment = [];
       }
+      segment.push(point);
     }
-    if (current.length > 0) segments.push(current);
-
-    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({
-      v: yMax * fraction,
-      y: y(yMax * fraction),
+    if (segment.length > 0) segments.push(segment);
+    const lines = segments.map((segment) => ({
+      first: segment[0],
+      coordinates: segment.length === 1 ? null : segment.map(({ t, v }) => `${x(t).toFixed(2)},${y(v).toFixed(2)}`).join(" "),
     }));
-    const xTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
-      const t = start + fraction * (end - start);
-      return { t, x: x(t), label: formatTick(t) };
-    });
+    return { x, y, top, bottom, left, right, xTicks, yTicks, lines };
+  }, [end, height, maxGapMs, latest, points, start, width]);
 
-    return { start, end, yMax, x, y, segments, yTicks, xTicks, filled };
-  }, [points, width, height, hours]);
-
-  function onMove(event: React.MouseEvent<HTMLDivElement>) {
-    if (!geometry) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const t = geometry.start + ((px - PAD.left) / (width - PAD.left - PAD.right)) * (geometry.end - geometry.start);
-    let best: Hover | null = null;
-    let bestDistance = Infinity;
-    for (const point of geometry.filled) {
-      const distance = Math.abs(point.t - t);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = {
-          x: px,
-          y: event.clientY - rect.top,
-          cx: geometry.x(point.t),
-          cy: geometry.y(point.v),
-          t: point.t,
-          v: point.v,
-        };
-      }
+  function pointerTime(event: PointerEvent<HTMLDivElement>) {
+    if (!geometry) return null;
+    // На суточной шкале один пиксель может быть шире допуска по времени.
+    if (event.target instanceof SVGCircleElement && event.target.dataset.time) {
+      return Number(event.target.dataset.time);
     }
-    setHover(best);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * width / rect.width;
+    const fraction = (x - geometry.left) / (geometry.right - geometry.left);
+    return Math.round(start + Math.max(0, Math.min(1, fraction)) * (end - start));
   }
 
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "mouse") {
+      setPreview(pointerTime(event));
+    } else if (touch.current?.id === event.pointerId) {
+      const gesture = touch.current;
+      if (Math.abs(event.clientX - gesture.x) > Math.max(6, Math.abs(event.clientY - gesture.y))) gesture.dragging = true;
+      if (gesture.dragging) setChosen(pointerTime(event));
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (selectedTime === undefined) return;
+    const index = lowerBound(points, selectedTime);
+    let next: number;
+    switch (event.key) {
+      case "ArrowLeft": case "ArrowDown": next = index - 1; break;
+      case "ArrowRight": case "ArrowUp": next = index + (point ? 1 : 0); break;
+      case "Home": next = 0; break;
+      case "End": next = points.length - 1; break;
+      case "Escape":
+        setPreview(null);
+        setChosen(null);
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    setPreview(null);
+    setChosen(points[Math.max(0, Math.min(points.length - 1, next))].t);
+  }
+
+  if (!latest) return <p className="kit-chart-empty">Нет замеров онлайна за этот период.</p>;
+
+  const readoutTime = selectedTime ?? latest.t;
   return (
-    <div
-      className="kit-chart"
-      ref={wrapRef}
-      onMouseMove={onMove}
-      onMouseLeave={() => setHover(null)}
-      role="img"
-      aria-label={ariaLabel}
-    >
-      {geometry && geometry.filled.length > 0 ? (
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-          <g className="kit-chart-grid">
-            {geometry.yTicks.map((tick) => (
-              <g key={tick.v}>
-                <line x1={PAD.left} x2={width - PAD.right} y1={tick.y} y2={tick.y} />
-                <text x={PAD.left - 6} y={tick.y + 3} textAnchor="end">
-                  {Math.round(tick.v)}
-                </text>
-              </g>
-            ))}
-            {geometry.xTicks.map((tick) => (
-              <text key={tick.t} x={tick.x} y={height - 6} textAnchor="middle">
-                {tick.label}
-              </text>
-            ))}
-          </g>
-          {geometry.segments.map((segment, index) => {
-            if (segment.length === 1) {
-              const point = segment[0];
-              return <circle key={index} className="kit-chart-cursor" cx={geometry.x(point.t)} cy={geometry.y(point.v)} r={2.5} />;
-            }
-            const line = segment
-              .map((point) => `${geometry.x(point.t).toFixed(1)},${geometry.y(point.v).toFixed(1)}`)
-              .join(" ");
-            const first = segment[0];
-            const last = segment[segment.length - 1];
-            const baseline = geometry.y(0);
-            const area = `M ${geometry.x(first.t).toFixed(1)},${baseline} L ${line.replace(/ /g, " L ")} L ${geometry
-              .x(last.t)
-              .toFixed(1)},${baseline} Z`;
-            return (
-              <g key={index}>
-                <path className="kit-chart-area" d={area} />
-                <polyline className="kit-chart-line" points={line} />
-              </g>
-            );
-          })}
-          {hover && <circle className="kit-chart-cursor" cx={hover.cx} cy={hover.cy} r={4} />}
-        </svg>
-      ) : (
-        <div className="kit-chart-empty">Нет данных телеметрии за окно</div>
-      )}
-      {hover && (
-        <div className="kit-chart-tooltip" style={{ left: hover.cx, top: hover.cy - 8 }}>
-          <span className="kit-chart-tooltip-value">
-            {hover.v}
-            {unit}
-          </span>{" "}
-          <span className="kit-chart-tooltip-time">{formatTelemetryTime(new Date(hover.t).toISOString())}</span>
-        </div>
-      )}
+    <div className="kit-chart">
+      <span className="kit-chart-unit">Игроков</span>
+      <div
+        ref={plotRef}
+        className="kit-chart-plot"
+        style={{ height }}
+        tabIndex={0}
+        role="slider"
+        aria-label={ariaLabel}
+        aria-describedby={hintId}
+        aria-valuemin={0}
+        aria-valuemax={Math.ceil((end - start) / 1000)}
+        aria-valuenow={Math.round((readoutTime - start) / 1000)}
+        aria-valuetext={`${fullTime.format(readoutTime)}, ${point ? `онлайн: ${point.v}` : "нет замера"}`}
+        onKeyDown={onKeyDown}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setPreview(null)}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+        }}
+        onPointerUp={(event) => {
+          if (touch.current?.id !== event.pointerId) return;
+          if (touch.current.dragging || Math.abs(event.clientY - touch.current.y) < 8) {
+            setPreview(null);
+            setChosen(pointerTime(event));
+          }
+          touch.current = null;
+        }}
+        onPointerCancel={() => { touch.current = null; }}
+      >
+        {geometry && (
+          <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+            <g className="kit-chart-grid">
+              {geometry.yTicks.map((v) => (
+                <g key={v}>
+                  <line x1={geometry.left} x2={geometry.right} y1={geometry.y(v)} y2={geometry.y(v)} />
+                  <text x={geometry.left - 7} y={geometry.y(v)} dy=".35em" textAnchor="end">{v}</text>
+                </g>
+              ))}
+              {geometry.xTicks.map((t, i) => {
+                const date = tickDate.format(t);
+                return (
+                  <g key={t}>
+                    <line x1={geometry.x(t)} x2={geometry.x(t)} y1={geometry.bottom} y2={geometry.bottom + 4} />
+                    <text x={geometry.x(t)} y={geometry.bottom + 19} textAnchor="middle">{tickTime.format(t)}</text>
+                    {(i === 0 || date !== tickDate.format(geometry.xTicks[i - 1])) && (
+                      <text x={geometry.x(t)} y={geometry.bottom + 36} textAnchor="middle">{date}</text>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+            {geometry.lines.map(({ first, coordinates }) => coordinates === null ? (
+              <circle className="kit-chart-dot" key={first.t} data-time={first.t} cx={geometry.x(first.t)} cy={geometry.y(first.v)} r={4} />
+            ) : <polyline className="kit-chart-line" key={first.t} points={coordinates} />)}
+            <line className="kit-chart-crosshair" x1={geometry.x(readoutTime)} x2={geometry.x(readoutTime)} y1={geometry.top} y2={geometry.bottom} />
+            {point && <circle className="kit-chart-marker" cx={geometry.x(point.t)} cy={geometry.y(point.v)} r={5} />}
+          </svg>
+        )}
+      </div>
+      <div className="kit-chart-readout">
+        <strong>{point ? `Онлайн: ${point.v}` : "Нет замера"}</strong>
+        <time dateTime={new Date(readoutTime).toISOString()}>{fullTime.format(readoutTime)}</time>
+      </div>
+      <p className="kit-chart-hint" id={hintId}>Коснитесь графика или используйте стрелки. Разрыв линии означает, что замеров нет.</p>
+      <ChartTable points={points} ariaLabel={ariaLabel} />
     </div>
+  );
+}
+
+function ChartTable({ points, ariaLabel }: { points: ChartPoint[]; ariaLabel: string }) {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const pageCount = Math.ceil(points.length / TABLE_PAGE_SIZE);
+  const currentPage = Math.min(page, pageCount - 1);
+  const end = points.length - currentPage * TABLE_PAGE_SIZE;
+  const rows = open ? points.slice(Math.max(0, end - TABLE_PAGE_SIZE), end).reverse() : [];
+  return (
+    <details className="kit-chart-table" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Таблица замеров</summary>
+      {open && (
+        <>
+          {pageCount > 1 && <div className="kit-chart-pages">
+            <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Новее</button>
+            <span aria-live="polite">{currentPage + 1} из {pageCount}</span>
+            <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}>Старее</button>
+          </div>}
+          <table aria-label={ariaLabel}>
+            <thead><tr><th scope="col">Время замера</th><th scope="col">Игроков</th></tr></thead>
+            <tbody>{rows.map(({ t, v }) => (
+              <tr key={t}><td><time dateTime={new Date(t).toISOString()}>{fullTime.format(t)}</time></td><td>{v}</td></tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+    </details>
   );
 }

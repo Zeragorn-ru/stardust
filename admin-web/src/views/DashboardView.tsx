@@ -15,9 +15,10 @@ import type {
   ServerTelemetry,
   Settings,
 } from "../types";
-import { Chart, LogTable, Metric, SectionCard } from "../ui/kit";
-import type { ChartPoint, LogRow, MetricState } from "../ui/kit";
+import { LogTable, Metric, SectionCard } from "../ui/kit";
+import type { LogRow, MetricState } from "../ui/kit";
 import { formatDateTime, formatSize } from "../format";
+import { OnlineChart } from "../ui/OnlineChart";
 
 // Пороги MSPT: 50 тиков/с = 20 мс на тик; 40 мс — уже просадка, 50 — шторм.
 const MSPT_OK = 40;
@@ -80,43 +81,6 @@ function msptState(mspt: number): MetricState {
   return "bad";
 }
 
-/**
- * Точки графика онлайна с честными разрывами: телеметрия — выборка с
- * постоянным шагом, и если между сэмплами пауза заметно длиннее шага
- * (сервер лежал), вставляем null — линия рвётся, а не дорисовывает ноль.
- *
- * Шаг — медиана интервалов: одиночный дубль сэмпла (короткий интервал
- * при рестарте) не должен ронять шаг и рассыпать весь дальнейший график
- * в точки (бывший «бегущий минимум» именно так и врал).
- */
-function onlineChartPoints(samples: ServerTelemetry["samples"]): ChartPoint[] {
-  const cutoff = Date.now() - WINDOW_HOURS * HOUR_MS;
-  const sorted = samples
-    .map((sample) => ({ t: Date.parse(sample.recordedAt), v: sample.onlineCount }))
-    .filter((point) => !Number.isNaN(point.t) && point.t >= cutoff)
-    .sort((a, b) => a.t - b.t);
-
-  const gaps: number[] = [];
-  for (let i = 1; i < sorted.length; i += 1) {
-    const gap = sorted[i].t - sorted[i - 1].t;
-    if (gap > 0) gaps.push(gap);
-  }
-  gaps.sort((a, b) => a - b);
-  const step = gaps.length > 0 ? gaps[Math.floor(gaps.length / 2)] : 0;
-
-  const points: ChartPoint[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    if (i > 0 && step > 0) {
-      const gap = sorted[i].t - sorted[i - 1].t;
-      if (gap > step * 3) {
-        points.push({ t: sorted[i - 1].t + gap / 2, v: null });
-      }
-    }
-    points.push(sorted[i]);
-  }
-  return points;
-}
-
 function StatusLine({ label, ok, value }: { label: string; ok: boolean; value?: string }) {
   return (
     <div className={`kit-status ${ok ? "kit-status--ok" : "kit-status--bad"}`}>
@@ -146,7 +110,6 @@ function ServerSection() {
   const rawSamples = telemetry.data?.samples;
   const samples = Array.isArray(rawSamples) ? rawSamples : [];
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
-  const points = samples.length > 0 ? onlineChartPoints(samples) : [];
 
   return (
     <SectionCard
@@ -171,7 +134,10 @@ function ServerSection() {
           state={latest ? msptState(latest.mspt) : "neutral"}
         />
       </div>
-      <Chart points={points} hours={WINDOW_HOURS} unit=" чел." ariaLabel="Онлайн на сервере за последние 24 часа" />
+      <div>
+        <h3 className="kit-card-title">Онлайн за 24 часа</h3>
+        <OnlineChart samples={samples} hours={WINDOW_HOURS} />
+      </div>
     </SectionCard>
   );
 }

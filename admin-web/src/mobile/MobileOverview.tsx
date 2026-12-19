@@ -8,6 +8,7 @@ import { useAsyncData } from "../ui/useAsyncData";
 import { ErrorPanel, LoadPanel, StaleBanner } from "../ui/EmptyState";
 import { IconBox, IconChevronRight, IconSettings, IconSync, IconUsers } from "../ui/icons";
 import { McText } from "../ui/McText";
+import { OnlineChart } from "../ui/OnlineChart";
 
 type MobileTab = "overview" | "builds" | "accounts" | "customization" | "settings";
 
@@ -149,7 +150,6 @@ export function MobileOverview({ onOpenTab, onOpenBuild }: MobileOverviewProps) 
         });
         if (samples.length === 0) return null;
         const latest = samples[samples.length - 1];
-        const maxOnline = Math.max(1, ...samples.map((s) => s.onlineCount));
         const avg = (field: "tps" | "mspt", count: number) => {
           const slice = samples.slice(-count);
           return slice.length > 0 ? slice.reduce((sum, sample) => sum + sample[field], 0) / slice.length : 0;
@@ -158,12 +158,6 @@ export function MobileOverview({ onOpenTab, onOpenBuild }: MobileOverviewProps) 
         const tps10 = avg("tps", 40);
         const mspt5 = avg("mspt", 20);
         const mspt10 = avg("mspt", 40);
-        const w = 600, h = 120, chartTop = 10;
-        const pathPoints = samples.map((s, i) => {
-          const x = samples.length < 2 ? w / 2 : (i / (samples.length - 1)) * w;
-          const y = h - 10 - (s.onlineCount / maxOnline) * (h - chartTop - 10);
-          return `${x},${y}`;
-        }).join(" ");
         return (
           <>
             <section className="m-section-card m-telemetry-performance">
@@ -200,34 +194,18 @@ export function MobileOverview({ onOpenTab, onOpenBuild }: MobileOverviewProps) 
                 </div>
               </div>
             </section>
-            <section className="m-section-card m-telemetry-chart">
-              <div className="m-section-head">
-                <div>
-                   <span className="m-eyebrow">Телеметрия сервера</span>
-                  <h2>График онлайна</h2>
-                </div>
-              </div>
-              {/* Чарт на общих классах .telemetry-chart-wrap/.telemetry-chart
-                  (план 3.1): инлайн-стили со старым синим градиентом убраны. */}
-              <div className="m-telemetry-chart-wrap">
-                <div className="telemetry-chart-wrap">
-                  <svg className="telemetry-chart telemetry-chart--mobile" viewBox={`0 0 ${w} ${h}`}>
-                    <defs>
-                      <linearGradient id="m-online-fill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0" stopColor="var(--accent)" stopOpacity=".34" />
-                        <stop offset="1" stopColor="var(--accent)" stopOpacity="0" />
-                      </linearGradient>
-                    </defs>
-                    <polyline points={`0,${h} ${pathPoints} ${w},${h}`} fill="url(#m-online-fill)" stroke="none" />
-                    <polyline points={pathPoints} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  <div className="telemetry-axis"><span>3ч назад</span><span>сейчас</span></div>
-                </div>
-              </div>
-            </section>
           </>
         );
       })()}
+
+          {telemetry && (
+            <section className="m-section-card m-telemetry-chart">
+              <div className="m-section-head">
+                <h2>Онлайн за 3 часа</h2>
+              </div>
+              <OnlineChart samples={telemetry.samples} hours={3} />
+            </section>
+          )}
 
           <section className="m-section-card">
         <div className="m-section-head">

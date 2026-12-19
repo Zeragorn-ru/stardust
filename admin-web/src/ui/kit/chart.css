@@ -1,0 +1,169 @@
+.kit-chart {
+  --chart-series: var(--accent-dark);
+  --chart-cursor: var(--muted);
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.kit-chart-unit,
+.kit-chart-hint,
+.kit-chart-empty {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.kit-chart-plot {
+  touch-action: pan-y pinch-zoom;
+  cursor: crosshair;
+  border-radius: var(--radius-sm);
+}
+
+.kit-chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.kit-chart-grid line {
+  stroke: var(--border-strong);
+}
+
+.kit-chart-grid text {
+  fill: var(--muted);
+  font: 500 13px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.kit-chart-line {
+  fill: none;
+  stroke: var(--chart-series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.kit-chart-crosshair {
+  stroke: var(--chart-cursor);
+  stroke-dasharray: 3 3;
+}
+
+.kit-chart-dot {
+  fill: var(--chart-series);
+}
+
+.kit-chart-marker,
+.kit-chart-crosshair {
+  pointer-events: none;
+}
+
+.kit-chart-marker {
+  fill: var(--chart-series);
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.kit-chart-readout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.kit-chart-readout time {
+  color: var(--muted);
+}
+
+.kit-chart-hint {
+  margin: 8px 0 0;
+}
+
+.kit-chart-empty {
+  margin: 0;
+  padding: 24px 0;
+}
+
+.kit-chart-table {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.kit-chart-table summary {
+  display: list-item;
+  width: fit-content;
+  padding: 12px 0;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.kit-chart-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.kit-chart-table th,
+.kit-chart-table td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.kit-chart-table th:last-child,
+.kit-chart-table td:last-child {
+  padding-inline-start: 12px;
+  text-align: right;
+}
+
+.kit-chart-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+
+.kit-chart-pages button {
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+
+.kit-chart-pages button:disabled {
+  color: var(--muted);
+  opacity: 0.65;
+  cursor: default;
+}
+
+.kit-chart-plot:focus-visible,
+.kit-chart-table summary:focus-visible,
+.kit-chart-pages button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .kit-chart {
+    --chart-series: CanvasText;
+    --chart-cursor: Highlight;
+  }
+
+  .kit-chart-grid line { stroke: GrayText; }
+  .kit-chart-grid text { fill: CanvasText; }
+  .kit-chart-marker { stroke: Canvas; fill: Highlight; }
+  .kit-chart :focus-visible { outline-color: Highlight; }
+}
