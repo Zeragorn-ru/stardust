@@ -378,6 +378,13 @@ impl Store {
         Ok(())
     }
 
+    /// Ключи всех сборок, включая неактивные, для безопасной очистки блобов.
+    pub async fn referenced_build_storage_keys(&self) -> Result<Vec<String>, StoreError> {
+        Ok(sqlx::query_scalar("SELECT DISTINCT storage_key FROM build_files")
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
     /// Один файл сборки по id.
     pub async fn build_file(&self, file_id: i64) -> Result<BuildFileRow, StoreError> {
         let sql = format!("SELECT {FILE_COLUMNS} FROM build_files WHERE id = $1");

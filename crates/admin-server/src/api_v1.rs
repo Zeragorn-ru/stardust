@@ -696,6 +696,7 @@ async fn upload_mod(
     }
 
     // Байты — в контент-адресное хранилище.
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let dest = state.modpack_dir.join(&sha1);
     if dest.exists() {
         cleanup(&temp_path).await;

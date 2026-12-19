@@ -42,12 +42,13 @@ use store::{
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 
 mod api_v1;
 mod backup;
+mod modpack_gc;
 mod crash_ai;
 mod external_ai;
 mod external_research;
@@ -117,6 +118,9 @@ struct AppState {
     database_url: String,
     backup_source_dir: PathBuf,
     backup_running: Mutex<bool>,
+    // Один admin-server владеет хранилищем. Очистка не пересекается
+    // с добавлением ссылок на файлы или созданием бекапа.
+    modpack_gc_lock: RwLock<()>,
     backup_status: Mutex<backup::Status>,
     /// Защита от параллельных архиваций сезонов.
     season_archive_running: Mutex<bool>,
@@ -276,6 +280,7 @@ async fn main() {
             std::env::var("BACKUP_SOURCE_DIR").unwrap_or_else(|_| "/data".to_string()),
         ),
         backup_running: Mutex::new(false),
+        modpack_gc_lock: RwLock::new(()),
         backup_status: Mutex::new(backup::Status::default()),
         season_archive_running: Mutex::new(false),
         season_archive_status: Mutex::new(SeasonArchiveStatus::default()),
@@ -307,6 +312,8 @@ async fn main() {
             tokio::time::sleep(Duration::from_secs(15 * 60)).await;
         }
     });
+
+    modpack_gc::spawn(Arc::clone(&state));
 
     // Ежедневный бекап: в полночь по локальному времени сервера (TZ контейнера).
     let backup_state = Arc::clone(&state);
@@ -1711,11 +1718,13 @@ async fn start_backup(state: Shared, manual: bool) -> Result<(), String> {
         }
         // Архив пишется в tempfile и загружается потоком: в памяти больше
         // нет ~1.3 ГБ (раньше это роняло VM с 1.9 ГиБ по OOM).
+        let storage_guard = state.modpack_gc_lock.read().await;
         let dump = backup::dump_database(&state.database_url).await?;
         let (archive_file, size) = backup::create_archive(
             state.backup_source_dir.clone(), dump, config.password.clone(),
         )
         .await?;
+        drop(storage_guard);
         let encrypted = config.password.is_some();
         let date = OffsetDateTime::now_utc()
             .format(
@@ -2041,6 +2050,7 @@ async fn clone_build(
         }
     };
 
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let new_id = state
         .store
         .clone_build(id, &new_name)
@@ -2373,6 +2383,7 @@ async fn upload_file(
     .map_err(|e| internal(format!("hash temp: {e}")))?;
 
     // Перемещаем в контент-адресное хранилище (одинаковые файлы не дублируются).
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let dest = state.modpack_dir.join(&sha1);
     if dest.exists() {
         tokio::fs::remove_file(&temp_path).await.ok();
@@ -2714,6 +2725,7 @@ async fn install_one_mod(
     .map_err(|e| internal(format!("join: {e}")))?
     .map_err(|e| internal(format!("hash temp: {e}")))?;
 
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let dest = state.modpack_dir.join(&sha1);
     if dest.exists() {
         // Файл с таким содержимым уже есть в хранилище — temp не нужен.
@@ -2977,6 +2989,7 @@ async fn update_file_content(
     let sha1 = sha1_hex(&bytes);
     let size_bytes = bytes.len() as i64;
 
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let dest = state.modpack_dir.join(&sha1);
     if !dest.exists() {
         tokio::fs::write(&dest, &bytes)
@@ -5400,6 +5413,7 @@ async fn do_deploy_mod(state: Shared) -> Result<String, ApiError> {
     })
     .await;
 
+    let _storage_guard = state.modpack_gc_lock.read().await;
     let dest = state.modpack_dir.join(&sha1);
     if !dest.exists() {
         tokio::fs::write(&dest, &jar_bytes)
