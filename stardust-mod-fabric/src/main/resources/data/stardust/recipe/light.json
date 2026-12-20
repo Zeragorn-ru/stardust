@@ -6,15 +6,9 @@
     " c "
   ],
   "key": {
-    "g": {
-      "item": "minecraft:glass"
-    },
-    "L": {
-      "item": "minecraft:torch"
-    },
-    "c": {
-      "item": "minecraft:copper_ingot"
-    }
+    "g": "minecraft:glass",
+    "L": "minecraft:torch",
+    "c": "minecraft:copper_ingot"
   },
   "result": {
     "id": "minecraft:light",
