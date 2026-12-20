@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -64,19 +63,13 @@ public final class StardustFabricMod implements ModInitializer {
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
                 StardustSuperChallengeHealth.onPlayerRespawn(newPlayer));
 
-        // Лайт-блок в survival: правый клик по блоку/предмету.
+        // Правый клик по блоку; клик в воздух обрабатывается в ItemMixin.
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) ->
                 StardustLightBlockInteraction.onRightClickBlock(
                         player,
                         world,
                         player.getItemInHand(hand),
                         hitResult));
-        // С 26.x UseItemCallback возвращает InteractionResult напрямую
-        // (InteractionResultHolder удалён из игры).
-        UseItemCallback.EVENT.register((player, world, hand) ->
-                StardustLightBlockInteraction.onRightClickItem(
-                        player,
-                        player.getItemInHand(hand)));
 
         if (FabricLoader.getInstance().getEnvironmentType() == net.fabricmc.api.EnvType.CLIENT) {
             StardustClientLifecycle.install();

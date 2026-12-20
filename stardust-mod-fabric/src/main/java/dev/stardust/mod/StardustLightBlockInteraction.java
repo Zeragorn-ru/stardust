@@ -5,6 +5,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -13,16 +14,13 @@ import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-/** Enables the vanilla light block's creative-only interaction in survival.
- *  Fabric-переписывание StardustLightBlockInteraction (NeoForge): логика
- *  идентична, события другие (UseBlockCallback/UseItemCallback и
- *  LightBlockMixin для дропов — см. mixin). */
+/** Взаимодействие с ванильным лайт-блоком в survival. */
 public final class StardustLightBlockInteraction {
     private StardustLightBlockInteraction() {}
 
-    /** Fabric UseBlockCallback: true = отменить vanilla-обработку. */
+    /** Fabric UseBlockCallback: SUCCESS на клиенте отправляет клик на сервер. */
     public static InteractionResult onRightClickBlock(Player player, Level level, ItemStack stack, BlockHitResult hit) {
-        if (player.isSpectator() || stack.getItem() != Blocks.LIGHT.asItem()) return InteractionResult.PASS;
+        if (player.isSpectator() || !stack.is(Items.LIGHT)) return InteractionResult.PASS;
 
         BlockPos clickedPos = hit.getBlockPos();
         BlockState clickedState = level.getBlockState(clickedPos);
@@ -52,20 +50,16 @@ public final class StardustLightBlockInteraction {
         return level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.CONSUME;
     }
 
-    /** Fabric UseItemCallback: InteractionResult.SUCCESS = отменить vanilla. */
+    /** Вызывается из ItemMixin при использовании предмета в воздухе. */
     public static InteractionResult onRightClickItem(Player player, ItemStack stack) {
-        if (stack.getItem() != Blocks.LIGHT.asItem()) return InteractionResult.PASS;
+        if (player.isSpectator() || !stack.is(Items.LIGHT)) return InteractionResult.PASS;
 
         int current = getState(stack).getValue(LightBlock.LEVEL);
         int next = player.isShiftKeyDown()
                 ? (current == 0 ? 15 : current - 1)
                 : (current + 1) % 16;
-        if (next == 15) {
-            // Level 15 is the vanilla default and is represented by no component.
-            stack.remove(DataComponents.BLOCK_STATE);
-        } else {
-            LightBlock.setLightOnStack(stack, next);
-        }
+        // В 26.2 у ванильного предмета уровень 15 задан в прототипе компонента.
+        LightBlock.setLightOnStack(stack, next);
         return InteractionResult.SUCCESS;
     }
 
@@ -73,7 +67,7 @@ public final class StardustLightBlockInteraction {
     public static void onLightBlockDrops(Level level, BlockPos pos, BlockState state) {
         if (!state.is(Blocks.LIGHT)) return;
 
-        ItemStack drop = new ItemStack(Blocks.LIGHT);
+        ItemStack drop = new ItemStack(Items.LIGHT);
         LightBlock.setLightOnStack(drop, state.getValue(LightBlock.LEVEL));
         Block.popResource(level, pos, drop);
     }
