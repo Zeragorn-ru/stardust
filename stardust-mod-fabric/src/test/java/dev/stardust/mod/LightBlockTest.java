@@ -52,6 +52,19 @@ public class LightBlockTest {
     }
 
     @Test
+    public void emiIndexIncludesLightBlock() throws Exception {
+        var resource = getClass().getResourceAsStream("/assets/emi/index/stacks/stardust_light.json");
+        assertNotNull(resource);
+        try (var reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
+            var index = JsonParser.parseReader(reader).getAsJsonObject();
+            var entries = index.getAsJsonArray("added");
+            assertEquals(1, entries.size());
+            assertEquals("item:" + BuiltInRegistries.ITEM.getKey(Items.LIGHT),
+                    entries.get(0).getAsJsonObject().get("stack").getAsString());
+        }
+    }
+
+    @Test
     public void heldLightWrapsAroundInBothDirections() {
         var player = mock(Player.class);
         var light = LightBlock.setLightOnStack(new ItemStack(Holder.direct(Items.LIGHT)), 15);

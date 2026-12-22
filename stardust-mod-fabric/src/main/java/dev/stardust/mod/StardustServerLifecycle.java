@@ -126,9 +126,9 @@ public final class StardustServerLifecycle {
             String text = message.signedContent();
 
             // Два явных system-сообщения, чтобы у отправителя был локальный эхо.
-            sender.sendSystemMessage(formatPrivateMessage("▸ ЛС для ", targetName, text));
+            sender.sendSystemMessage(formatPrivateMessage(false, targetName, text));
             if (target != sender) {
-                target.sendSystemMessage(formatPrivateMessage("◂ ЛС от ", senderName, text));
+                target.sendSystemMessage(formatPrivateMessage(true, senderName, text));
                 target.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
             }
         }
@@ -233,11 +233,13 @@ public final class StardustServerLifecycle {
                 .append(Component.literal("Нажмите, чтобы написать в ЛС").withStyle(ChatFormatting.GRAY));
     }
 
-    private static MutableComponent formatPrivateMessage(String prefix, Component playerName, String text) {
+    static Component formatPrivateMessage(boolean incoming, Component playerName, String text) {
+        int accent = incoming ? 0xD6B9FF : 0xA5D6EE;
         return Component.empty()
-                .append(Component.literal(prefix).withStyle(ChatFormatting.AQUA))
+                .append(Component.literal("[ЛС]").withColor(accent).withStyle(ChatFormatting.BOLD))
+                .append(Component.literal(incoming ? " ← " : " → ").withColor(accent))
                 .append(playerName)
-                .append(Component.literal("  ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(": ").withStyle(ChatFormatting.GRAY))
                 .append(Component.literal(text).withStyle(ChatFormatting.WHITE));
     }
 

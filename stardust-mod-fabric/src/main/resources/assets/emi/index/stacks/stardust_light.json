@@ -1,0 +1,9 @@
+{
+  "removed": ["item:minecraft:light"],
+  "added": [
+    {
+      "stack": "item:minecraft:light",
+      "after": "item:minecraft:torch"
+    }
+  ]
+}
