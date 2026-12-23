@@ -127,18 +127,10 @@ const SkinViewer3D = memo(function SkinViewer3D({
   function startLoop() {
     const v = viewerRef.current;
     if (!v || idleRef.current || !visibleRef.current || !focusedRef.current || document.hidden) return;
-    // Hero (не-интерактив) крутим только при включённых анимациях; иначе один кадр.
-    if (!debugRef.current && !interactive && !animationsRef.current) {
-      renderOnce();
-      return;
-    }
     startCappedLoop(v);
   }
 
-  /** Свой RAF-цикл с капом ~30 fps вместо встроенного 60 fps рендерера:
-     float-анимация героя остаётся плавной, но WebGL рисует вдвое меньше
-     кадров — заметно меньше GPU-памяти и энергии (рендер живёт часами,
-     пока лаунчер открыт и в фокусе). */
+  /** Ограничиваем активную анимацию и перетаскивание примерно 30 кадрами/с. */
   function startCappedLoop(v: SkinViewer) {
     stopCappedLoop();
     let last = 0;
@@ -175,21 +167,13 @@ const SkinViewer3D = memo(function SkinViewer3D({
   /** Сбросить таймер бездействия. */
   function resetIdleTimer() {
     if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    // Hero (главный экран): render loop живёт, пока модель видима — float-анимация
-    // не должна замирать на середине движения. Idle-пауза (stopLoop) — только для
-    // интерактивного режима (модалка), где пользователь перестал крутить мышью.
-    if (!interactive || debugRef.current) {
-      if (idleRef.current) {
-        idleRef.current = false;
-      }
-      startLoop();
-      return;
-    }
-    if (idleRef.current) {
-      idleRef.current = false;
-    }
+    idleRef.current = false;
     startLoop();
+    if (debugRef.current) return;
     idleTimerRef.current = setTimeout(() => {
+      idleTimerRef.current = null;
+      // Вступление и редкая idle-анимация сами остановят рендер по завершении.
+      if (!interactive && (heroShowActiveRef.current || heroOneShotTimerRef.current)) return;
       idleRef.current = true;
       stopLoop();
     }, INTERACTIVE_IDLE_TIMEOUT_MS);
@@ -322,19 +306,6 @@ const SkinViewer3D = memo(function SkinViewer3D({
       ],
     });
 
-    // Временное спокойное дыхание рук, без движения головы.
-    registerAnimation({
-      name: "hero_idle_placeholder", duration: 6, loop: true,
-      tracks: [BoneIndex.RightArm, BoneIndex.LeftArm].map((boneIndex, i) => ({
-        boneIndex,
-        keyframes: [
-          { time: 0, rotation: quatFromEuler(0, 0, 0) },
-          { time: 0.5, rotation: quatFromEuler(0, 0, degToRad(i === 0 ? -1.5 : 1.5)), easing: easeInOutSine },
-          { time: 1, rotation: quatFromEuler(0, 0, 0), easing: easeInOutSine },
-        ],
-      })),
-    });
-
     // Регистрируем все idle-анимации один раз при монтировании.
     for (const anim of [...IDLE_ANIMATIONS, ...SLIM_IDLE_ANIMATIONS, ...SHOW_ANIMATIONS, ...SLIM_SHOW_ANIMATIONS]) {
       registerAnimation(anim);
@@ -352,7 +323,8 @@ const SkinViewer3D = memo(function SkinViewer3D({
       const v = viewerRef.current;
       if (v && visibleRef.current) {
         v.resize(width, height);
-        startLoop();
+        renderOnce();
+        resetIdleTimer();
       }
     }
 
@@ -409,6 +381,10 @@ const SkinViewer3D = memo(function SkinViewer3D({
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       stopHeroIdleLoop();
+      if (idleTimerRef.current) {
+        clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
       stopLoop();
       viewerRef.current?.dispose();
       viewerRef.current = null;
@@ -530,6 +506,7 @@ const SkinViewer3D = memo(function SkinViewer3D({
         interruptHeroShow();
         stopHeroIdleLoop();
         viewer.stopAnimation();
+        stopLoop();
         renderOnce();
       }
     }
@@ -557,8 +534,8 @@ const SkinViewer3D = memo(function SkinViewer3D({
   }, [debugPlayback?.paused, debugPlayback?.speed]);
 
   /**
-   * После show сохраняем финальную позу и раз в минуту с шансом 20 %
-   * запускаем случайную idle-анимацию.
+   * После вступления оставляем статичный кадр. Раз в минуту с шансом 20 %
+   * запускаем короткую idle-анимацию.
    * Таймер гасится при unmount / смене interactive / выключении анимаций.
    */
   function startHeroShowThenIdle() {
@@ -582,6 +559,7 @@ const SkinViewer3D = memo(function SkinViewer3D({
     const show = SHOW_ANIMATIONS[0];
     const generation = heroShowGenerationRef.current;
     viewer.playAnimation(animationNameForModel(show.name, lastModelRef.current));
+    idleRef.current = false;
     startLoop();
     if (heroShowTimerRef.current) clearTimeout(heroShowTimerRef.current);
     heroShowTimerRef.current = setTimeout(() => {
@@ -597,9 +575,10 @@ const SkinViewer3D = memo(function SkinViewer3D({
     stopHeroIdleLoop();
     const viewer = viewerRef.current;
     if (!viewer || !skinReadyRef.current) return;
-    viewer.playAnimation("hero_idle_placeholder");
-    heroIdleRef.current = "hero_idle_placeholder";
-    startLoop();
+    viewer.stopAnimation();
+    renderOnce();
+    idleRef.current = true;
+    stopLoop();
     if (IDLE_ANIMATIONS.length) scheduleHeroCheck();
   }
 
@@ -625,6 +604,7 @@ const SkinViewer3D = memo(function SkinViewer3D({
       if (pick && Math.random() < IDLE_SWITCH_CHANCE_PER_MIN) {
         viewer.playAnimation(animationNameForModel(pick.name, lastModelRef.current));
         heroIdleRef.current = pick.name;
+        idleRef.current = false;
         startLoop();
         heroOneShotTimerRef.current = setTimeout(() => {
           heroOneShotTimerRef.current = null;

@@ -247,7 +247,7 @@ function ExternalModRow({ mod }: { mod: unknown }) {
 }
 
 function crashFiles(details: Record<string, unknown>): Array<{ name: string; content: string }> {
-  const names: Array<[string, string]> = [["latest.log", "latestLog"], ["crash-report.txt", "crashReport"], ["debug.log", "debugLog"], ["launcher.log", "launcherLog"], ["gc-client-zgc.log", "gcLog"], ["stardust-mod.txt", "modReport"]];
+  const names: Array<[string, string]> = [["latest.log", "latestLog"], ["crash-report.txt", "crashReport"], ["debug.log", "debugLog"], ["launcher.log", "launcherLog"], ["gc-client.log", "gcLog"], ["stardust-mod.txt", "modReport"]];
   return names.flatMap(([name, key]) => typeof details[key] === "string" && details[key] ? [{ name, content: details[key] as string }] : []);
 }
 

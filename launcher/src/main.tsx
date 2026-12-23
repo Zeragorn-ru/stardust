@@ -1,11 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import DebugAnimations from "./components/DebugAnimations";
 import { MotionProvider } from "./motion";
 import { SkinProvider } from "./skin";
 import { applyAppearance, storedAppearance } from "./accent";
 import "./styles.css";
+
+const DebugAnimations = React.lazy(() => import("./components/DebugAnimations"));
 
 // Тема и акцент применяются до первого рендера — иначе стартовый кадр
 // мелькает дефолтными цветами.
@@ -20,7 +21,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <MotionProvider>
       <SkinProvider>
-        {window.location.hash === "#debug" ? <DebugAnimations /> : <App />}
+        {window.location.hash === "#debug" ? (
+          <React.Suspense fallback={null}><DebugAnimations /></React.Suspense>
+        ) : <App />}
       </SkinProvider>
     </MotionProvider>
   </React.StrictMode>,

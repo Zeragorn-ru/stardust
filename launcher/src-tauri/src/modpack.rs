@@ -534,17 +534,39 @@ pub async fn sync(
     Ok(())
 }
 
-/// Общее число модов активной сборки — все клиентские файлы с kind == Mod,
-/// независимо от опциональности и профилей. Именно столько jar'ов реально
-/// работает на клиенте; для карточки «Сборка» на главном экране.
-pub async fn count_all_mods(http: &reqwest::Client, data_dir: &Path) -> Result<u64, String> {
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BuildSummary {
+    total_mods: usize,
+    optional: usize,
+    enabled_optional: usize,
+}
+
+/// Для карточки «Сборка» достаточно одного манифеста и выбора игрока,
+/// не нужно открывать JAR для чтения имён или описаний.
+pub(crate) async fn build_summary(
+    http: &reqwest::Client,
+    data_dir: &Path,
+) -> Result<BuildSummary, String> {
     let Some(manifest) = crate::backend::fetch_manifest(http, data_dir).await? else {
-        return Ok(0);
+        return Ok(BuildSummary::default());
     };
-    Ok(manifest
-        .client_files()
-        .filter(|entry| entry.kind == protocol::FileKind::Mod)
-        .count() as u64)
+    let (choices_file, profile_file) = crate::paths::modpack_settings(data_dir, &manifest);
+    let choices = read_choices(&choices_file);
+    let selected = read_selected_profile(&manifest, &profile_file);
+    let mut summary = BuildSummary::default();
+    for entry in manifest.client_files() {
+        if entry.kind == protocol::FileKind::Mod {
+            summary.total_mods += 1;
+        }
+        if entry.optional {
+            summary.optional += 1;
+            if file_enabled(entry, &choices, selected.as_deref()) {
+                summary.enabled_optional += 1;
+            }
+        }
+    }
+    Ok(summary)
 }
 
 /// Список клиентских модов активной сборки для экрана «Сборка»: опциональные
