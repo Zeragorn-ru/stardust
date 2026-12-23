@@ -152,6 +152,9 @@ function safeJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
+    // Сервер вернул не-JSON (страница ошибки прокси, обрыв ответа): без
+    // лога причина теряется — «undefined» в консоли ничего не объяснит.
+    console.warn("Ответ сервера не разобрался как JSON:", text.slice(0, 300));
     return undefined;
   }
 }

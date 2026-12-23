@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { MobileApp } from "./MobileApp";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { redirectIfWrongView } from "../app/viewMode";
 import { reloadOnStaleChunk } from "../app/staleChunks";
 import "../styles.css";
@@ -16,7 +17,10 @@ reloadOnStaleChunk();
 if (!redirectIfWrongView("mobile")) {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <MobileApp />
+      {/* Падение вкладки — не белый экран на всё мобильное приложение. */}
+      <ErrorBoundary>
+        <MobileApp />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 }

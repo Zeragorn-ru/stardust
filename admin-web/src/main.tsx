@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { DesktopAppContent } from "./desktop/DesktopApp";
 import { DashboardShell } from "./ui/DashboardShell";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { redirectIfWrongView } from "./app/viewMode";
 import { reloadOnStaleChunk } from "./app/staleChunks";
 import "./styles.css";
@@ -34,7 +35,10 @@ const router = createBrowserRouter([
 if (!redirectIfWrongView("desktop")) {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <RouterProvider router={router} />
+      {/* Падение раздела — не белый экран на всю админку. */}
+      <ErrorBoundary>
+        <RouterProvider router={router} />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 }

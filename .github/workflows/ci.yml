@@ -122,6 +122,9 @@ jobs:
       - name: Build
         working-directory: admin-web
         run: npm ci --ignore-scripts && npm run build
+      - name: Test
+        working-directory: admin-web
+        run: npm run test
 
   # Два отдельных job'а: NeoForge-мод пинит Gradle 8.10.2 + Java 21, а
   # Fabric-мод (MC 26.2) требует JVM 25+ (loom 1.19.x не стартует на 21).

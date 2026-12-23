@@ -83,6 +83,10 @@ admin-web-deps: ## npm ci в admin-web/
 build-admin-web: admin-web-deps ## Собрать admin-web SPA
 	cd admin-web && $(NPM) run build
 
+.PHONY: test-admin-web
+test-admin-web: admin-web-deps ## Юнит-тесты admin-web (vitest)
+	cd admin-web && $(NPM) run test
+
 .PHONY: dev-admin-web
 dev-admin-web: admin-web-deps ## Dev-сервер admin-web (:1430)
 	cd admin-web && $(NPM) run dev
@@ -114,7 +118,7 @@ clean-mod: ## Очистить Gradle-сборку мода
 # ─── Агрегаты (как в CI) ──────────────────────────────────────────────────────
 
 .PHONY: ci
-ci: test-backend clippy-backend clippy-launcher build-admin-web build-website build-mod ## Все проверки без релизной сборки лаунчера
+ci: test-backend clippy-backend clippy-launcher test-admin-web build-admin-web build-website build-mod ## Все проверки без релизной сборки лаунчера
 
 .PHONY: ci-launcher
 ci-launcher: clippy-launcher build-launcher collect-launcher-bundles ## Полная сборка лаунчера + сбор артефактов

@@ -11,13 +11,15 @@
 // только в полной записи (getServerLog). Поэтому для краш-записей
 // докачиваем детали и держим статус/вердикт в карте по id.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, ApiError } from "../api";
-import type { CrashAiAnalysis, ServerLogSummary } from "../types";
+import { api } from "../api";
+import type { CrashAiAnalysis } from "../types";
 import { LogTable, SectionCard, Segmented, Select } from "../ui/kit";
 import type { LogRow } from "../ui/kit";
 import { IconSync } from "../ui/icons";
+import { useAsyncData } from "../ui/useAsyncData";
+import { eventTypeMeta } from "../ui/eventTypes";
 import { LogDetailsModal } from "./LogDetails";
 
 type EventTypeFilter = "all" | "join" | "quit" | "client_crash" | "server_crash" | "external_mods";
@@ -26,6 +28,10 @@ type TimeFilter = "24h" | "7d" | "30d" | "all";
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const REFRESH_MS = 30_000;
+
+// Фетчер уровня модуля: useAsyncData подписан на смену его ссылки,
+// новое замыкание на каждый рендер перезапускало бы загрузку по кругу.
+const fetchServerLogs = () => api.getServerLogs();
 
 const TIME_OPTIONS: { value: TimeFilter; label: string; hint?: string }[] = [
   { value: "24h", label: "24 часа" },
@@ -42,23 +48,6 @@ const EVENT_TYPE_OPTIONS: { value: EventTypeFilter; label: string }[] = [
   { value: "server_crash", label: "Крахи сервера" },
   { value: "external_mods", label: "Чужие моды" },
 ];
-
-function eventTypeMeta(eventType: string): { label: string; state: LogRow["state"] } {
-  switch (eventType) {
-    case "join":
-      return { label: "Вход", state: "ok" };
-    case "quit":
-      return { label: "Выход", state: "muted" };
-    case "client_crash":
-      return { label: "Крах клиента", state: "bad" };
-    case "server_crash":
-      return { label: "Крах сервера", state: "bad" };
-    case "external_mods":
-      return { label: "Чужие моды", state: "warn" };
-    default:
-      return { label: eventType, state: "muted" };
-  }
-}
 
 function isCrash(eventType: string): boolean {
   return eventType === "client_crash" || eventType === "server_crash";
@@ -84,13 +73,12 @@ interface CrashInfo {
 }
 
 export function EventsView() {
-  const [logs, setLogs] = useState<ServerLogSummary[] | null>(null);
-  const [averageOnline, setAverageOnline] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  // Любой запрос списка в полёте: первый, ручной или фоновый.
-  const [refreshing, setRefreshing] = useState(false);
-  const inFlight = useRef(false);
+  // Журнал грузит общий хук useAsyncData: опрос раз в 30 с с паузой на
+  // скрытой вкладке, защита от наложения запросов и немедленный догруз
+  // при возврате на вкладку. Раньше вся эта логика была заинлайнена здесь.
+  const { data, loading, refreshing, error, reload } = useAsyncData(fetchServerLogs, { pollMs: REFRESH_MS });
+  const logs = data?.logs ?? null;
+  const averageOnline = data?.averageOnline ?? null;
 
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("7d");
   const [playerFilter, setPlayerFilter] = useState("");
@@ -110,60 +98,6 @@ export function EventsView() {
     },
     [setSearchParams],
   );
-
-  const load = useCallback(async () => {
-    // Защита от наложения запросов: фоновый интервал, возврат на вкладку и
-    // ручное «Обновить» могут сработать подряд — второй запрос не стартует,
-    // пока идёт первый, иначе поздний ответ перетёр бы свежий.
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setRefreshing(true);
-    try {
-      const response = await api.getServerLogs();
-      setLogs(response.logs);
-      setAverageOnline(response.averageOnline);
-      // Ошибку сбрасываем только после успеха: иначе при неудачном фоне
-      // список мигнул бы пустым состоянием между повторами.
-      setError(null);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Нет соединения с сервером");
-    } finally {
-      inFlight.current = false;
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  // Автообновление раз в 30 секунд. Скрытая вкладка не опрашивается:
-  // таймер останавливается по visibilitychange, а при возвращении журнал
-  // подтягивается сразу, чтобы не показывать устаревшее.
-  useEffect(() => {
-    let timer: number | undefined;
-    const stop = () => {
-      if (timer !== undefined) {
-        window.clearInterval(timer);
-        timer = undefined;
-      }
-    };
-    const start = () => {
-      if (timer === undefined) timer = window.setInterval(() => void load(), REFRESH_MS);
-    };
-    function onVisibility() {
-      if (document.hidden) stop();
-      else {
-        void load();
-        start();
-      }
-    }
-    document.addEventListener("visibilitychange", onVisibility);
-    if (!document.hidden) start();
-    return () => {
-      stop();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [load]);
 
   // AI-статусы крашей: id записи → статус/вердикт. Грузятся после основного
   // списка, только для краш-записей.
@@ -257,7 +191,7 @@ export function EventsView() {
         loading={loading}
         error={Boolean(error) && !logs ? error : null}
         actions={
-          <button type="button" className="kit-button" onClick={() => void load()} disabled={loading || refreshing}>
+          <button type="button" className="kit-button" onClick={reload} disabled={loading || refreshing}>
             <IconSync size={14} className={refreshing ? "spin" : ""} />
             {refreshing ? "Обновление…" : "Обновить"}
           </button>

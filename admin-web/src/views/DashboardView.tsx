@@ -1,24 +1,19 @@
-// DashboardView — дашборд admin-v2 (этап 1): четыре секции на реальных
-// данных api.ts. Данные грузятся параллельно; ошибка отдельной секции
-// показывается внутри её карточки и не валит остальные.
+// DashboardView — дашборд admin-v2: четыре секции на реальных данных api.ts.
+// Загрузка унифицирована на useAsyncData (ui/useAsyncData.ts): телеметрия
+// и журнал опрашиваются каждые 30 с (с паузой на скрытой вкладке), остальное
+// грузится один раз. Ошибка отдельной секции показывается внутри её карточки
+// и не валит остальные.
 
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
-import type {
-  Account,
-  BackupStatus,
-  BuildHeader,
-  LauncherChannel,
-  LauncherRelease,
-  ServerLogsResponse,
-  ServerTelemetry,
-  Settings,
-} from "../types";
+import type { ServerTelemetry } from "../types";
 import { LogTable, Metric, SectionCard } from "../ui/kit";
 import type { LogRow, MetricState } from "../ui/kit";
 import { formatDateTime, formatSize } from "../format";
 import { OnlineChart } from "../ui/OnlineChart";
+import { eventTypeMeta } from "../ui/eventTypes";
+import { useAsyncData } from "../ui/useAsyncData";
+import type { AsyncDataState } from "../ui/useAsyncData";
 
 // Пороги MSPT: 50 тиков/с = 20 мс на тик; 40 мс — уже просадка, 50 — шторм.
 const MSPT_OK = 40;
@@ -27,53 +22,21 @@ const MSPT_WARN = 50;
 const WINDOW_HOURS = 24;
 const HOUR_MS = 3_600_000;
 
-/** Ленивый одноразовый запрос секции: данные, ошибка, загрузка. */
-function useSection<T>(load: () => Promise<T>): { data: T | null; error: string | null; loading: boolean } {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+// Живые данные (телеметрия, журнал событий) опрашиваем так же часто,
+// как журнал в разделе «События сервера».
+const POLL_MS = 30_000;
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    load()
-      .then((value) => {
-        if (alive) setData(value);
-      })
-      .catch((cause: unknown) => {
-        if (alive) setError(cause instanceof Error ? cause.message : "Не удалось загрузить данные");
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-    // Запрос один на монтирование секции; load стабилен на практике.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return { data, error, loading };
-}
-
-/** Человекочитаемое имя типа события журнала. */
-function eventTypeLabel(eventType: string): { label: string; state: LogRow["state"] } {
-  switch (eventType) {
-    case "join":
-      return { label: "Вход", state: "ok" };
-    case "quit":
-      return { label: "Выход", state: "muted" };
-    case "client_crash":
-      return { label: "Крах клиента", state: "bad" };
-    case "server_crash":
-      return { label: "Крах сервера", state: "bad" };
-    case "external_mods":
-      return { label: "Чужие моды", state: "warn" };
-    default:
-      return { label: eventType, state: "muted" };
-  }
-}
+// Фетчеры уровня модуля: useAsyncData подписан на смену ссылки на fetcher,
+// поэтому новое замыкание на каждый рендер запускало бы бесконечную
+// перезагрузку. Ссылки модуля стабильны.
+const fetchTelemetry = () => api.getServerTelemetry();
+const fetchServerLogs = () => api.getServerLogs();
+const fetchAccounts = () => api.listAccounts();
+const fetchBuilds = () => api.listBuilds();
+const fetchChannels = () => api.getLauncherChannels();
+const fetchReleases = () => api.getReleases();
+const fetchBackup = () => api.getBackupStatus();
+const fetchSettings = () => api.getSettings();
 
 function msptState(mspt: number): MetricState {
   if (mspt <= MSPT_OK) return "ok";
@@ -92,11 +55,15 @@ function StatusLine({ label, ok, value }: { label: string; ok: boolean; value?: 
 }
 
 export function DashboardView() {
+  // Телеметрия общая для всего дерева: секции «Сервер» и «Игроки и события»
+  // раньше тянули по своей копии каждого запроса. Один запрос — два потребителя.
+  const telemetry = useAsyncData(fetchTelemetry, { pollMs: POLL_MS });
+
   return (
     <div className="kit-dashboard">
-      <ServerSection />
+      <ServerSection telemetry={telemetry} />
       <div className="kit-two-col">
-        <PlayersSection />
+        <PlayersSection telemetry={telemetry} />
         <BuildsSection />
       </div>
       <InfraSection />
@@ -104,9 +71,7 @@ export function DashboardView() {
   );
 }
 
-function ServerSection() {
-  const telemetry = useSection<ServerTelemetry>(() => api.getServerTelemetry());
-
+function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetry> }) {
   const rawSamples = telemetry.data?.samples;
   const samples = Array.isArray(rawSamples) ? rawSamples : [];
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
@@ -142,13 +107,12 @@ function ServerSection() {
   );
 }
 
-function PlayersSection() {
-  const logs = useSection<ServerLogsResponse>(() => api.getServerLogs());
-  const accounts = useSection<Account[]>(() => api.listAccounts());
-  const telemetry = useSection<ServerTelemetry>(() => api.getServerTelemetry());
+function PlayersSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetry> }) {
+  const logs = useAsyncData(fetchServerLogs, { pollMs: POLL_MS });
+  const accounts = useAsyncData(fetchAccounts);
 
   const rows: LogRow[] = (logs.data?.logs ?? []).slice(0, 10).map((entry) => {
-    const meta = eventTypeLabel(entry.eventType);
+    const meta = eventTypeMeta(entry.eventType);
     return { time: entry.recordedAt, type: meta.label, state: meta.state, player: entry.username, summary: entry.summary };
   });
 
@@ -182,9 +146,9 @@ function PlayersSection() {
 }
 
 function BuildsSection() {
-  const builds = useSection<BuildHeader[]>(() => api.listBuilds());
-  const channels = useSection<LauncherChannel[]>(() => api.getLauncherChannels());
-  const releases = useSection<LauncherRelease[]>(() => api.getReleases());
+  const builds = useAsyncData(fetchBuilds);
+  const channels = useAsyncData(fetchChannels);
+  const releases = useAsyncData(fetchReleases);
 
   const list = Array.isArray(builds.data) ? builds.data : [];
   const channelList = Array.isArray(channels.data) ? channels.data : [];
@@ -229,8 +193,8 @@ function BuildsSection() {
 }
 
 function InfraSection() {
-  const backup = useSection<BackupStatus>(() => api.getBackupStatus());
-  const settings = useSection<Settings>(() => api.getSettings());
+  const backup = useAsyncData(fetchBackup);
+  const settings = useAsyncData(fetchSettings);
 
   const state = backup.data?.state ?? backup.data?.status ?? null;
   const finishedAt = backup.data?.finishedAt ?? backup.data?.lastRunAt ?? null;
