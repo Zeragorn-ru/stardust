@@ -68,7 +68,7 @@ jobs:
         if: steps.signing.outputs.available != 'true'
         uses: ./.github/actions/launcher-tauri-build
         with:
-          tauri-args: "--target universal-apple-darwin"
+          tauri-args: "--target universal-apple-darwin --bundles app"
           signing: "false"
           release-tag: v1.0.57
           upload-updater: "true"
@@ -77,7 +77,7 @@ jobs:
         if: steps.signing.outputs.available == 'true'
         uses: ./.github/actions/launcher-tauri-build
         with:
-          tauri-args: "--target universal-apple-darwin"
+          tauri-args: "--target universal-apple-darwin --bundles app"
           signing: "true"
           release-tag: v1.0.57
           upload-updater: "true"
@@ -90,17 +90,19 @@ jobs:
           # bundler воспринимает даже пустые строки как «нотаризуем» и падает
           # (настоящего Apple Developer-аккаунта нет). Вернуть при появлении.
 
-      - name: "⑧b DMG webloc"
-        if: steps.signing.outputs.available == 'true'
-        uses: ./.github/actions/launcher-inject-dmg-webloc
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_PATH: ${{ env.APPLE_API_KEY_PATH }}
+      - name: Упаковать DMG без Finder
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(find target -path '*/bundle/macos/*.app' -type d -print -quit)
+          test -n "$app"
+          bundle_dir=$(dirname "$(dirname "$app")")
+          staging="$BUILD_DIR/dmg"
+          mkdir -p "$staging" "$bundle_dir/dmg"
+          ditto "$app" "$staging/StarDust.app"
+          ln -s /Applications "$staging/Applications"
+          cp launcher/src-tauri/dmg/*.webloc "$staging/"
+          hdiutil create -volname StarDust -srcfolder "$staging" -format UDZO "$bundle_dir/dmg/StarDust_1.0.57_universal.dmg"
 
       - name: Восстановить связку ключей
         if: always() && steps.signing.outputs.available == 'true'
