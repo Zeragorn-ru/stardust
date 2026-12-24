@@ -2030,10 +2030,6 @@ async fn report_external_mods(
         return Ok(StatusCode::OK);
     }
 
-    let mut summary = format!(
-        "⚠️ Обнаружены сторонние моды при запуске Minecraft\nИгрок: «{}»\n\n",
-        clean_alert_field(&account.username),
-    );
     let mods = req.mods;
     // Античит-образцы сохраняем сразу (до любых ранних выходов): даже если
     // все моды в allowlist, содержимое файла может понадобиться позже.
@@ -2069,27 +2065,33 @@ async fn report_external_mods(
                 fresh.push(entry);
             }
         }
-        let jar_name = clean_alert_field(&entry.jar_name);
-        let name = entry
-            .name
-            .as_deref()
-            .map(clean_alert_field)
-            .unwrap_or_else(|| "неизвестно".to_string());
-        let mod_id = entry
-            .mod_id
-            .as_deref()
-            .map(clean_alert_field)
-            .unwrap_or_else(|| "неизвестно".to_string());
-        let version = entry
-            .version
-            .as_deref()
-            .map(clean_alert_field)
-            .unwrap_or_else(|| "неизвестно".to_string());
-        if fresh
-            .last()
-            .is_some_and(|candidate| std::ptr::eq(*candidate, entry))
-        {
-            summary.push_str(&format!(
+    }
+    // Секцию модов собираем в отдельную строку до перемещения mods в журнал —
+    // ссылки в fresh должны умереть до move.
+    let mut mods_section = String::new();
+    if !fresh.is_empty() {
+        mods_section.push_str(&format!(
+            "⚠️ Обнаружены сторонние моды при запуске Minecraft\nИгрок: «{}»\n\n",
+            clean_alert_field(&account.username)
+        ));
+        for entry in fresh.iter() {
+            let jar_name = clean_alert_field(&entry.jar_name);
+            let name = entry
+                .name
+                .as_deref()
+                .map(clean_alert_field)
+                .unwrap_or_else(|| "неизвестно".to_string());
+            let mod_id = entry
+                .mod_id
+                .as_deref()
+                .map(clean_alert_field)
+                .unwrap_or_else(|| "неизвестно".to_string());
+            let version = entry
+                .version
+                .as_deref()
+                .map(clean_alert_field)
+                .unwrap_or_else(|| "неизвестно".to_string());
+            mods_section.push_str(&format!(
                 "• {jar_name}\n  {name} | id: {mod_id} | версия: {version}\n  sha256: {}\n",
                 clean_alert_field(&entry.sha256)
             ));
@@ -2121,25 +2123,12 @@ async fn report_external_mods(
                 serde_json::json!({ "mods": mods }),
             )
             .await?;
-        if !fresh.is_empty() {
-            summary = summary.chars().take(3900).collect();
-            let reply_markup = format!(
-                r#"{{"inline_keyboard":[[{{"text":"🚫 Забанить на час","callback_data":"ban1h:{}"}}]]}}"#,
-                account.uuid
-            );
-            if let Err(e) = state
-                .store
-                .notify_admins_with_markup(&summary, Some(&reply_markup), None)
-                .await
-            {
-                tracing::warn!("[external_mods] уведомление админов: {e}");
-            }
-        }
     }
 
-    // Сторонние ресурспаки: отдельная запись журнала и уведомление админам
-    // (без кнопки бана — пак сам по себе не повод).
+    // Сторонние ресурспаки: отдельная запись журнала; в Telegram идут в общем
+    // сообщении с модами (без кнопки бана — пак сам по себе не повод).
     let packs = req.packs;
+    let mut fresh_packs: Vec<&ExternalPackEntry> = Vec::new();
     for entry in packs.iter().take(32) {
         // Старые клиенты без kind — ресурспаки; шейдеры помечены kind = "shader".
         let kind = entry
@@ -2156,9 +2145,19 @@ async fn report_external_mods(
             entry.content.as_deref(),
         )
         .await;
-    }
-    if !packs.is_empty() {
         // Уже проверенные нейронкой паки в Telegram не дублируем.
+        let known = state
+            .store
+            .external_file_has_verdict(&entry.sha256)
+            .await
+            .unwrap_or(false);
+        if !known {
+            fresh_packs.push(entry);
+        }
+    }
+    // Секция паков — тоже до перемещения packs в журнал.
+    let mut packs_section = String::new();
+    if !fresh_packs.is_empty() {
         let has_shaders = packs.iter().take(32).any(|entry| {
             entry
                 .kind
@@ -2166,28 +2165,25 @@ async fn report_external_mods(
                 .is_some_and(|kind| kind == "shader")
         });
         let pack_noun = if has_shaders { "паки" } else { "ресурспаки" };
-        let mut pack_summary = format!(
-            "📦 Обнаружены сторонние {} при запуске Minecraft\nИгрок: «{}»\n\n",
-            pack_noun,
-            clean_alert_field(&account.username)
-        );
-        let mut fresh_packs = 0usize;
-        for entry in packs.iter().take(32) {
-            let known = state
-                .store
-                .external_file_has_verdict(&entry.sha256)
-                .await
-                .unwrap_or(false);
-            if known {
-                continue;
-            }
-            fresh_packs += 1;
-            pack_summary.push_str(&format!(
+        if mods_section.is_empty() {
+            // Модов нет — имя игрока указываем в заголовке паков.
+            packs_section.push_str(&format!(
+                "📦 Обнаружены сторонние {} при запуске Minecraft\nИгрок: «{}»\n\n",
+                pack_noun,
+                clean_alert_field(&account.username)
+            ));
+        } else {
+            packs_section.push_str(&format!("\n📦 Обнаружены сторонние {}\n", pack_noun));
+        }
+        for entry in fresh_packs.iter() {
+            packs_section.push_str(&format!(
                 "• {}\n  sha256: {}\n",
                 clean_alert_field(&entry.filename),
-                clean_alert_field(&entry.sha256),
+                clean_alert_field(&entry.sha256)
             ));
         }
+    }
+    if !packs.is_empty() {
         state
             .store
             .record_server_log(
@@ -2198,11 +2194,27 @@ async fn report_external_mods(
                 serde_json::json!({ "packs": packs }),
             )
             .await?;
-        if fresh_packs > 0 {
-            pack_summary = pack_summary.chars().take(3900).collect();
-            if let Err(e) = state.store.notify_admins(&pack_summary).await {
-                tracing::warn!("[external_resourcepacks] уведомление админов: {e}");
-            }
+    }
+
+    // Одно общее уведомление админам: сначала моды (⚠️, с кнопкой бана),
+    // затем паки (📦) — предыдущее сначала.
+    let has_fresh_mods = !mods_section.is_empty();
+    let mut summary = mods_section;
+    summary.push_str(&packs_section);
+    if !summary.is_empty() {
+        let summary = summary.chars().take(3900).collect::<String>();
+        let reply_markup = has_fresh_mods.then(|| {
+            format!(
+                r#"{{"inline_keyboard":[[{{"text":"🚫 Забанить на час","callback_data":"ban1h:{}"}}]]}}"#,
+                account.uuid
+            )
+        });
+        if let Err(e) = state
+            .store
+            .notify_admins_with_markup(&summary, reply_markup.as_deref(), None)
+            .await
+        {
+            tracing::warn!("[external_files] уведомление админов: {e}");
         }
     }
     Ok(StatusCode::OK)
