@@ -22,6 +22,7 @@ import type {
   InstallModResult,
   LauncherChannel,
   LauncherRelease,
+  MaintenanceStatus,
   ModDetail,
   ModHit,
   ModProfile,
@@ -616,6 +617,14 @@ export const api = {
 
   getSettings(): Promise<Settings> {
     return request("GET", "/api/settings");
+  },
+
+  getMaintenance(): Promise<MaintenanceStatus> {
+    return request("GET", "/api/settings/maintenance");
+  },
+
+  saveMaintenance(status: MaintenanceStatus): Promise<MaintenanceStatus> {
+    return request("PUT", "/api/settings/maintenance", status);
   },
 
   getBackupStatus(): Promise<BackupStatus> {

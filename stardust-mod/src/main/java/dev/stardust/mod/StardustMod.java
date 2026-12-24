@@ -9,7 +9,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -46,7 +49,9 @@ public final class StardustMod {
         LOGGER.info("Stardust shared mod initialized (env={})", FMLEnvironment.dist);
 
         // Регистрируем обработчики всегда — работают и на dedicated, и на integrated сервере.
+        NeoForge.EVENT_BUS.addListener(this::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onCommandsRegister);
         NeoForge.EVENT_BUS.addListener(StardustSuperChallengeHealth::onAdvancementEarned);
         NeoForge.EVENT_BUS.addListener(StardustSuperChallengeHealth::onPlayerClone);
@@ -66,6 +71,17 @@ public final class StardustMod {
         } else if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
             StardustDedicatedServerCrashReporter.install();
         }
+    }
+
+    private void onServerAboutToStart(ServerAboutToStartEvent event) {
+        var server = event.getServer();
+        if (server.isDedicatedServer()) {
+            StardustMaintenance.start(server, StardustServerConfig.load(FMLPaths.CONFIGDIR.get()));
+        }
+    }
+
+    private void onServerStopping(ServerStoppingEvent event) {
+        StardustMaintenance.stop(event.getServer());
     }
 
     private void onServerStarted(ServerStartedEvent event) {
@@ -96,7 +112,9 @@ public final class StardustMod {
                 .then(Commands.literal("reload")
                     .requires(source -> source.hasPermission(2))
                     .executes(ctx -> {
-                        StardustTabIntegration.reloadConfig();
+                        var config = StardustServerConfig.load(FMLPaths.CONFIGDIR.get());
+                        StardustMaintenance.reload(ctx.getSource().getServer(), config);
+                        StardustTabIntegration.reloadConfig(config);
                         ctx.getSource().sendSuccess(() -> Component.literal("§aStardust: конфиг и telemetry token перечитаны."), true);
                         return 1;
                     })
@@ -222,6 +240,7 @@ public final class StardustMod {
 
     private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            StardustMaintenance.onJoin(player.getServer(), player);
             StardustSuperChallengeHealth.onPlayerLogin(player);
             StardustChatNotifications.onPlayerJoin(player);
         }
@@ -258,6 +277,7 @@ public final class StardustMod {
     private void onServerTick(ServerTickEvent.Post event) {
         var server = event.getServer();
         if (server == null) return;
+        StardustMaintenance.tick(server);
 
         // Телеметрия — только с выделенного сервера: одиночная игра (даже
         // открытая в LAN) — это клиентская машина, её TPS/MSPT не нужны

@@ -230,6 +230,7 @@ async fn main() {
         .route("/api/profiles/minecraft", post(ygg_profiles_by_name))
         .route("/api/server/customization", get(server_customization))
         .route("/api/server/telemetry", post(server_telemetry))
+        .route("/api/server/maintenance", get(server_maintenance))
         .route("/textures/:hash", get(texture))
         .with_state(state.clone())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -1891,27 +1892,7 @@ async fn report_server_crash(
     headers: HeaderMap,
     Json(req): Json<ReportServerCrashRequest>,
 ) -> Result<StatusCode, ApiError> {
-    let expected = state
-        .store
-        .get_setting(store::server_telemetry::SETTING_SERVER_TELEMETRY_TOKEN)
-        .await?;
-    let supplied = headers
-        .get("authorization")
-        .and_then(|value| value.to_str().ok());
-    let authorized = expected
-        .as_deref()
-        .map(|token| {
-            supplied
-                .map(|s| constant_time_eq(s.as_bytes(), format!("Bearer {token}").as_bytes()))
-                .unwrap_or(false)
-        })
-        .unwrap_or(false);
-    if !authorized {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "Неверный токен сервера",
-        ));
-    }
+    require_server_token(&state, &headers).await?;
 
     let mut summary = format!(
         "⚠️ Dedicated server «{}» завершился аварийно\nПоток: {}\nОшибка: {}: {}",
@@ -2471,11 +2452,34 @@ async fn server_customization(
     Ok(Json(result))
 }
 
-async fn server_telemetry(
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServerMaintenanceDto {
+    #[serde(flatten)]
+    status: protocol::MaintenanceStatus,
+    admin_uuids: Vec<String>,
+}
+
+async fn server_maintenance(
     State(state): State<Shared>,
     headers: HeaderMap,
-    Json(heartbeat): Json<store::server_telemetry::TelemetryHeartbeat>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Response, ApiError> {
+    require_server_token(&state, &headers).await?;
+    let mut status = state.store.maintenance_status().await?;
+    let admin_uuids = if status.enabled {
+        state.store.maintenance_admin_uuids().await?
+    } else {
+        status.comment.clear();
+        Vec::new()
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ServerMaintenanceDto { status, admin_uuids }),
+    )
+        .into_response())
+}
+
+async fn require_server_token(state: &Shared, headers: &HeaderMap) -> Result<(), ApiError> {
     let expected = state
         .store
         .get_setting(store::server_telemetry::SETTING_SERVER_TELEMETRY_TOKEN)
@@ -2495,6 +2499,15 @@ async fn server_telemetry(
             "Неверный токен сервера",
         ));
     }
+    Ok(())
+}
+
+async fn server_telemetry(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(heartbeat): Json<store::server_telemetry::TelemetryHeartbeat>,
+) -> Result<StatusCode, ApiError> {
+    require_server_token(&state, &headers).await?;
     state.store.record_telemetry(&heartbeat).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2826,6 +2839,25 @@ fn parse_minecraft_stats(json: &serde_json::Value) -> MinecraftStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_maintenance_snapshot_matches_mod_contract() {
+        let snapshot = ServerMaintenanceDto {
+            status: protocol::MaintenanceStatus {
+                enabled: true,
+                comment: "Обновляем сборку".to_owned(),
+            },
+            admin_uuids: vec!["123456781234123412341234567890ab".to_owned()],
+        };
+        assert_eq!(
+            serde_json::to_value(snapshot).unwrap(),
+            json!({
+                "enabled": true,
+                "comment": "Обновляем сборку",
+                "adminUuids": ["123456781234123412341234567890ab"],
+            }),
+        );
+    }
 
     #[test]
     fn validate_new_password_enforces_both_bounds() {

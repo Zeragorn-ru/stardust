@@ -36,8 +36,7 @@ final class StardustTabIntegration {
         StardustMod.LOGGER.info("Stardust: кеш обновлён, плейсхолдеры перерегистрированы.");
     }
 
-    static synchronized void reloadConfig() {
-        StardustServerConfig config = StardustServerConfig.load(FMLPaths.CONFIGDIR.get());
+    static synchronized void reloadConfig(StardustServerConfig config) {
         authUrl = config.authUrl();
         refreshSecs = config.refreshIntervalSeconds();
         debug = config.debug();

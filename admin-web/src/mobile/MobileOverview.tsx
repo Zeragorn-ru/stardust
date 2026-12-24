@@ -1,5 +1,6 @@
 import { useSftpHostKey } from "../ui/sftpHostKey";
 import { useCallback, useMemo, useState } from "react";
+import { MaintenanceCard } from "../ui/MaintenanceCard";
 import { api, ApiError } from "../api";
 import type { Account, BuildHeader, ServerTelemetry, Settings } from "../types";
 import { parseDate } from "../format";
@@ -86,6 +87,8 @@ export function MobileOverview({ onOpenTab, onOpenBuild }: MobileOverviewProps) 
           <span>{settings?.telegramTokenSet ? "Telegram подключен" : "Telegram требует настройки"}</span>
         </div>
       </section>
+
+      <MaintenanceCard />
 
       {loading ? (
         <LoadPanel>Загружаем сводку…</LoadPanel>

@@ -3852,6 +3852,14 @@ async fn get_stats(state: State<'_, AppState>) -> Result<protocol::PlayerStats, 
     backend::get_stats(&state.http(), &token).await
 }
 
+/// Публичный статус техработ на главном экране.
+#[tauri::command]
+async fn get_maintenance_status(
+    state: State<'_, AppState>,
+) -> Result<protocol::MaintenanceStatus, String> {
+    backend::get_maintenance_status(&state.http()).await
+}
+
 /// Краткая новость для кнопки на главном экране.
 #[tauri::command]
 async fn get_news_highlight(state: State<'_, AppState>) -> Result<protocol::NewsHighlight, String> {
@@ -4444,6 +4452,7 @@ pub fn init(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
             crate::update::signed_check_update,
             crate::update::signed_install_update,
             restart_after_update,
+            get_maintenance_status,
             ping_minecraft_server,
             get_customization,
             set_active_customization,

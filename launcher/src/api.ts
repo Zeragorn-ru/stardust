@@ -19,6 +19,7 @@ import type {
   LogFolderKind,
   LogPaths,
   LogTail,
+  MaintenanceStatus,
   MemoryLimits,
   ModProfileInfo,
   NewsHighlight,
@@ -968,6 +969,12 @@ export async function getStats(): Promise<PlayerStats> {
     return { playtimeSeconds: 0, lastJoinedAt: null };
   }
   return invoke<PlayerStats>("get_stats");
+}
+
+/** Публичный статус техработ; вне Tauri источник недоступен. */
+export async function getMaintenanceStatus(): Promise<MaintenanceStatus | null> {
+  const invoke = await getInvoke();
+  return invoke ? invoke<MaintenanceStatus>("get_maintenance_status") : null;
 }
 
 /** Короткая новость для главного экрана. */

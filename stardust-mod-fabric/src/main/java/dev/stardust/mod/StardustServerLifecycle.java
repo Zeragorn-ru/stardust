@@ -1,6 +1,7 @@
 package dev.stardust.mod;
 
 import com.mojang.brigadier.CommandDispatcher;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.MessageArgument;
@@ -26,6 +27,12 @@ import java.util.List;
  */
 public final class StardustServerLifecycle {
     private StardustServerLifecycle() {}
+
+    static void onServerStarting(MinecraftServer server) {
+        if (server.isDedicatedServer()) {
+            StardustMaintenance.start(server, StardustServerConfig.load(FabricLoader.getInstance().getConfigDir()));
+        }
+    }
 
     static void onServerStarted(MinecraftServer server) {
         // Новый мир в одиночке = новый MinecraftServer со своим tickCounter
@@ -57,7 +64,9 @@ public final class StardustServerLifecycle {
                 .then(Commands.literal("reload")
                     .requires(source -> Commands.LEVEL_MODERATORS.check(source.permissions()))
                     .executes(ctx -> {
-                        StardustTabIntegration.reloadConfig();
+                        var config = StardustServerConfig.load(FabricLoader.getInstance().getConfigDir());
+                        StardustMaintenance.reload(ctx.getSource().getServer(), config);
+                        StardustTabIntegration.reloadConfig(config);
                         ctx.getSource().sendSuccess(() -> Component.literal("§aStardust: конфиг и telemetry token перечитаны."), true);
                         return 1;
                     })
@@ -267,6 +276,7 @@ public final class StardustServerLifecycle {
     }
 
     static void onServerTick(MinecraftServer server) {
+        StardustMaintenance.tick(server);
         // Снимок — immutable-список, публикуемый одной volatile-записью после
         // полной сборки: HTTP-поток никогда не видит полустёртый/полутный
         // список (мутация общего ArrayList давала ConcurrentModificationException).

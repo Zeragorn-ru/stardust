@@ -47,6 +47,23 @@ pub fn admin_base_url() -> &'static str {
     })
 }
 
+/// Публичный статус техработ: запрос не требует сессии.
+pub async fn get_maintenance_status(
+    client: &reqwest::Client,
+) -> Result<protocol::MaintenanceStatus, String> {
+    client
+        .get(format!("{}/public/maintenance", admin_base_url()))
+        .timeout(std::time::Duration::from_secs(3))
+        .send()
+        .await
+        .map_err(network_error)?
+        .error_for_status()
+        .map_err(|e| format!("Не удалось получить статус техработ ({e})"))?
+        .json()
+        .await
+        .map_err(|e| format!("Некорректный ответ статуса техработ: {e}"))
+}
+
 /// Получить компактную новость для главного экрана. Новости не требуют сессии.
 pub async fn get_news_highlight(client: &reqwest::Client) -> Result<NewsHighlight, String> {
     client

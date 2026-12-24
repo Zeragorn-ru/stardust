@@ -44,7 +44,8 @@ window.addEventListener('DOMContentLoaded', () => {
   initDust();
   initSkin();
   applyReleaseLinks();
-  hydrateStatus();
+  initServerStatus();
+  hydrateBuild();
   if (location.pathname.startsWith('/guides/') && location.pathname !== '/guides/') renderGuideDetail(decodeURIComponent(location.pathname.slice('/guides/'.length)));
   else loadGuides();
   loadLeaderboards();
@@ -345,45 +346,77 @@ function detectPlatform() {
   return '';
 }
 
-async function hydrateStatus() {
-  const dot = document.querySelector('[data-health-dot]');
+function initServerStatus() {
+  let pending = false;
+  let lastStatus = null;
+  const refresh = async () => {
+    if (document.hidden || pending) return;
+    pending = true;
+    try {
+      lastStatus = await fetchJson(`${adminBase}/public/server-status`);
+      renderServerStatus(lastStatus);
+    } catch {
+      // Сбой опроса не должен снимать уже показанные техработы.
+      if (lastStatus?.maintenance?.enabled !== true) renderServerStatus(null);
+    } finally {
+      pending = false;
+    }
+  };
+  void refresh();
+  window.setInterval(refresh, 30_000);
+  document.addEventListener('visibilitychange', refresh);
+}
+
+function renderServerStatus(state) {
+  const maintenance = state?.maintenance?.enabled === true;
+  const online = !maintenance && state?.online === true;
   const label = document.querySelector('[data-health-label]');
-  const players = document.querySelector('[data-server-players]');
-  const summary = document.querySelector('[data-build-summary]');
-  // Живость игрового сервера оценивает бэкенд по свежести телеметрии
-  // (игровой сервер шлёт heartbeat с онлайном и TPS); /manifest — про сборку.
-  const [status, manifest] = await Promise.allSettled([fetchJson(`${adminBase}/public/server-status`), fetchJson(`${adminBase}/manifest`)]);
-  const state = status.status === 'fulfilled' ? status.value : null;
-  const online = state?.online === true;
-  if (dot) dot.classList.toggle('offline', !online);
+  const healthSummary = document.querySelector('[data-health-summary]');
+  const count = document.querySelector('[data-server-players]');
+  const playersLabel = document.querySelector('[data-players-label]');
+  const maintenanceLabel = document.querySelector('[data-maintenance-label]');
+  const comment = document.querySelector('[data-maintenance-comment]');
+  const button = document.querySelector('[data-players-modal]');
+  const players = online && Array.isArray(state.players) ? state.players : [];
+
+  for (const dot of document.querySelectorAll('[data-health-dot]')) {
+    dot.classList.toggle('offline', !online && !maintenance);
+    dot.classList.toggle('maintenance', maintenance);
+  }
+  // Не дублируем сообщение о техработах над заголовком: оно в пилюле онлайна.
+  if (healthSummary) healthSummary.classList.toggle('eyebrow--inactive', maintenance);
   if (label) label.textContent = online
     ? 'Сервер доступен'
     : state ? 'Сервер недоступен' : 'Статус временно недоступен';
-  if (players && online) {
-    players.textContent = String(state.onlineCount);
-  } else if (players) {
-    players.textContent = '—';
+  if (count) {
+    count.textContent = online ? String(state.onlineCount) : '—';
+    count.hidden = maintenance;
   }
-  updatePlayersModal(state);
-  if (manifest.status === 'fulfilled' && manifest.value) {
-    const data = manifest.value;
+  if (playersLabel) playersLabel.hidden = maintenance;
+  if (maintenanceLabel) maintenanceLabel.hidden = !maintenance;
+  if (comment) {
+    const text = maintenance && typeof state.maintenance.comment === 'string' ? state.maintenance.comment : '';
+    comment.textContent = text;
+    comment.hidden = !text.trim();
+  }
+  if (button) {
+    button.hidden = players.length === 0;
+    button.onclick = button.hidden ? null : () => openPlayersModal(players, state.onlineCount);
+  }
+  if (maintenance) document.querySelector('.players-overlay:not(.sc-overlay) .players-modal__close')?.click();
+}
+
+// Манифест описывает сборку, а не живость сервера: загружаем его один раз.
+async function hydrateBuild() {
+  try {
+    const data = await fetchJson(`${adminBase}/manifest`);
+    const summary = document.querySelector('[data-build-summary]');
     const minecraft = data.loader?.minecraft;
     if (summary) summary.textContent = minecraft ? `Minecraft ${minecraft} · сборка ${data.version || data.name || 'актуальна'}` : `${data.name || 'StarDust'} · ${data.version || 'актуальна'}`;
     renderBuildPanel(data);
-  } else {
+  } catch {
     renderBuildPanelFallback();
   }
-}
-
-/** Модалка «Все игроки»: полный онлайн-список с аватарами, в стиле модалок
- *  лаунчера (blur-оверлей, пружинный вход, Escape/✕/клик-вне). Данные —
- *  последние полученные server-status; обновляются при каждом hydrateStatus. */
-function updatePlayersModal(state) {
-  const button = document.querySelector('[data-players-modal]');
-  if (!button) return;
-  const players = state?.online ? state.players : [];
-  button.hidden = players.length === 0;
-  button.onclick = () => openPlayersModal(players, state?.onlineCount ?? 0);
 }
 
 function openPlayersModal(players, onlineCount) {

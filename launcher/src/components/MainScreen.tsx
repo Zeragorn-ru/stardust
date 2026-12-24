@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { BanInfo, PlayerProfile, PlayerStats, Progress, Settings } from "../types";
-import { accountInfo, abortBuild, currentProfile, getBuildSummary, getNewsHighlight, getSettings, getStats, getPlayerSkin, onStatsUpdated, openExternal, playGame, markNewsSeen, type BuildSummary, type CrashAiVerdict } from "../api";
+import type { BanInfo, MaintenanceStatus, PlayerProfile, PlayerStats, Progress, Settings } from "../types";
+import { accountInfo, abortBuild, currentProfile, getBuildSummary, getMaintenanceStatus, getNewsHighlight, getSettings, getStats, getPlayerSkin, onStatsUpdated, openExternal, playGame, markNewsSeen, type BuildSummary, type CrashAiVerdict } from "../api";
 import { formatBytes } from "../format";
 import { escapeRecentlyConsumed } from "../escapeGuard";
 import { useDelayedUnmount } from "../useDelayedUnmount";
@@ -17,8 +17,9 @@ const SkinViewer3D = lazy(() => import("./SkinViewer3D"));
 const CustomizeModal = lazy(() => import("./CustomizeModal"));
 const BuildModal = lazy(() => import("./BuildModal"));
 
-// Сохраняем ID между переходами на экран настроек и обратно.
+// Сохраняем ID запуска и статус техработ между переходами на экран настроек и обратно.
 let activeLaunchId: string | null = null;
+let lastMaintenanceStatus: MaintenanceStatus | null = null;
 const SERVER_HOST = "play.stardust-mc.xyz";
 const SERVER_STATUS_INTERVAL = 60_000;
 const ACCOUNT_STATUS_INTERVAL = 60_000;
@@ -128,6 +129,8 @@ export default function MainScreen({
   const [serverMax, setServerMax] = useState<number | null>(null);
   const [serverPing, setServerPing] = useState<number | null>(null);
   const [serverSample, setServerSample] = useState<ServerSamplePlayer[]>([]);
+  const [maintenance, setMaintenance] = useState(lastMaintenanceStatus);
+  const maintenanceEnabled = maintenance?.enabled === true;
   const [playersOpen, setPlayersOpen] = useState(false);
   const [windowFocused, setWindowFocused] = useState(true);
   const [ban, setBan] = useState<BanInfo | null>(profile.ban ?? null);
@@ -252,27 +255,50 @@ export default function MainScreen({
     return () => unlisten?.();
   }, []);
 
-  // Статус сервера — опрашиваем через бэкенд (Tauri invoke), fallback на fetch.
+  // Статус техработ имеет приоритет над TCP-пингом в том же цикле опроса.
   useEffect(() => {
+    let active = true;
+
     async function checkServer() {
+      // 404 от старого бэкенда и временные ошибки не сбрасывают известный статус.
+      const status = await getMaintenanceStatus().catch(() => null);
+      if (!active) return;
+      if (status !== null) lastMaintenanceStatus = status;
+      setMaintenance(lastMaintenanceStatus);
+      if (lastMaintenanceStatus?.enabled) {
+        // После техработ показываем свежий результат пинга, а не старый онлайн.
+        setServerOnline(null);
+        setServerPlayers(null);
+        setServerMax(null);
+        setServerPing(null);
+        setServerSample((sample) => sample.length ? [] : sample);
+        return;
+      }
+
       try {
         const mod = await import("@tauri-apps/api/core");
         const result = await (mod.invoke as (cmd: string, args?: Record<string, unknown>) => Promise<{ online: boolean; players: number | null; max: number | null; ping: number | null; sample: ServerSamplePlayer[] }>)(
           "ping_minecraft_server",
           { host: SERVER_HOST },
         );
+        if (!active) return;
         setServerOnline(result.online);
         setServerPlayers(result.players);
         setServerMax(result.max);
         setServerPing(result.ping ?? null);
         setServerSample(result.sample || []);
       } catch {
+        if (!active) return;
         setServerOnline(null);
         setServerPlayers(null);
         setServerSample([]);
       }
     }
-    return pollWhileVisible(checkServer, SERVER_STATUS_INTERVAL);
+    const stopPolling = pollWhileVisible(checkServer, SERVER_STATUS_INTERVAL);
+    return () => {
+      active = false;
+      stopPolling();
+    };
   }, []);
 
   useEffect(() => {
@@ -287,8 +313,8 @@ export default function MainScreen({
   }, [playersOpen]);
 
   useEffect(() => {
-    if (!serverOnline) setPlayersOpen(false);
-  }, [serverOnline]);
+    if (!serverOnline || maintenanceEnabled) setPlayersOpen(false);
+  }, [serverOnline, maintenanceEnabled]);
 
   async function handlePlay() {
     if (playLockRef.current || busy || ban) {
@@ -457,19 +483,26 @@ export default function MainScreen({
                   >
                     <SvgIcon src={ICONS.map} alt="" />
                   </button>
-                  <button
-                    type="button"
-                    className="hero__icon-btn"
-                    aria-haspopup="dialog"
-                    aria-expanded={playersOpen}
-                    aria-label="Игроки онлайн"
-                    onClick={() => setPlayersOpen((open) => !open)}
-                  >
-                    <SvgIcon src={ICONS.members} alt="" />
-                  </button>
+                  {!maintenanceEnabled && (
+                    <button
+                      type="button"
+                      className="hero__icon-btn"
+                      aria-haspopup="dialog"
+                      aria-expanded={playersOpen}
+                      aria-label="Игроки онлайн"
+                      onClick={() => setPlayersOpen((open) => !open)}
+                    >
+                      <SvgIcon src={ICONS.members} alt="" />
+                    </button>
+                  )}
                 </div>
                 <div className="hero__stats-title">Сервер</div>
-                {serverOnline === null ? (
+                {maintenance?.enabled ? (
+                  <div className="hero__stat hero__stat--maintenance">
+                    <span className="hero__stat-value hero__stat-value--maintenance">Тех-работы</span>
+                    {maintenance.comment && <span className="hero__stat-comment">{maintenance.comment}</span>}
+                  </div>
+                ) : serverOnline === null ? (
                   <div className="hero__stat">
                     <span className="hero__stat-value hero__stat-value--muted">—</span>
                     <span className="hero__stat-label">проверяем…</span>
@@ -623,7 +656,7 @@ export default function MainScreen({
         </Suspense>
       )}
 
-      {playersOpen && (
+      {playersOpen && !maintenanceEnabled && (
         <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setPlayersOpen(false); }}>
           <div
             className="modal players-modal"

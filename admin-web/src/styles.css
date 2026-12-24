@@ -264,8 +264,18 @@ button.link-btn:hover:not(:disabled) {
     border-color: transparent;
 }
 
+.maintenance-form .field {
+    margin-top: var(--space-3);
+}
+
+.maintenance-form textarea {
+    display: block;
+    resize: vertical;
+}
+
 input,
-select {
+select,
+.maintenance-form textarea {
     font: inherit;
     background: var(--bg-elev);
     color: var(--text);
@@ -279,12 +289,14 @@ select {
 }
 
 input:hover:not(:focus),
-select:hover:not(:focus) {
+select:hover:not(:focus),
+.maintenance-form textarea:hover:not(:focus) {
     border-color: var(--border-strong);
 }
 
 input:focus,
-select:focus {
+select:focus,
+.maintenance-form textarea:focus {
     outline: none;
     border-color: var(--accent);
     box-shadow: var(--ring);

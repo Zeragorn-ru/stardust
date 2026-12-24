@@ -328,6 +328,11 @@ export interface PlayerStats {
   lastJoinedAt: string | null;
 }
 
+export interface MaintenanceStatus {
+  enabled: boolean;
+  comment: string;
+}
+
 export interface NewsSummary {
   id: number;
   title: string;
