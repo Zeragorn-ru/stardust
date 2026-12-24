@@ -287,6 +287,10 @@ export const IconTerminal = svg(
 );
 
 // Пазл — «поиск модов» в файловом менеджере сборки.
+export const IconSort = svg(<path d="M3 6h18M6 12h12M10 18h4" />);
+export const IconMove = svg(<path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4M5 5l14 14M19 5 5 19" />);
+export const IconEye = svg(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></>);
+
 export const IconPuzzle = svg(
   <>
     <path d="M19 13v5a2 2 0 0 1-2 2h-5a2 2 0 0 0-4 0H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2 2 2 0 0 0 0-4 2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h4a2 2 0 0 0 2 2 2 2 0 0 0 4 0h4a2 2 0 0 1 2 2v4a2 2 0 0 0-2 2 2 2 0 0 0 2 2z" />

@@ -44,6 +44,8 @@ pub struct NewBuild {
 /// Изменяемые метаданные файла (без контента/пути).
 #[derive(Debug, Clone)]
 pub struct BuildFileMeta {
+    /// Путь относительно `.minecraft`; остается прежним, если не меняется.
+    pub path: String,
     pub side: String,
     pub kind: String,
     pub overwrite: bool,
@@ -90,6 +92,7 @@ pub struct BuildRecord {
 #[derive(Debug, Clone)]
 pub struct BuildFileRow {
     pub id: i64,
+    pub build_id: i64,
     pub path: String,
     pub sha1: String,
     pub size_bytes: i64,
@@ -172,7 +175,7 @@ mod tests {
     }
 }
 
-const FILE_COLUMNS: &str = "id, path, sha1, size_bytes, side, kind, overwrite, optional, \
+const FILE_COLUMNS: &str = "id, build_id, path, sha1, size_bytes, side, kind, overwrite, optional, \
      enabled_by_default, disabled, mod_id, display_name, description, storage_key, profile_keys";
 
 impl Store {
@@ -523,14 +526,15 @@ impl Store {
     ) -> Result<BuildFileRow, StoreError> {
         let sql = format!(
             "UPDATE build_files SET
-                side = $2, kind = $3, overwrite = $4, optional = $5,
-                enabled_by_default = $6, disabled = $7,
-                mod_id = $8, display_name = $9, description = $10, profile_keys = $11
+                path = $2, side = $3, kind = $4, overwrite = $5, optional = $6,
+                enabled_by_default = $7, disabled = $8,
+                mod_id = $9, display_name = $10, description = $11, profile_keys = $12
              WHERE id = $1
              RETURNING {FILE_COLUMNS}"
         );
         let row = sqlx::query(&sql)
             .bind(file_id)
+            .bind(&meta.path)
             .bind(&meta.side)
             .bind(&meta.kind)
             .bind(meta.overwrite)
@@ -542,8 +546,9 @@ impl Store {
             .bind(&meta.description)
             .bind(&meta.profile_keys)
             .fetch_optional(self.pool())
-            .await?
-            .ok_or(StoreError::NotFound)?;
+            .await
+            .map_err(unique_build_file_path)?;
+        let row = row.ok_or(StoreError::NotFound)?;
         let file = row_to_file(&row);
         // Сборка изменилась — обновим отметку.
         sqlx::query("UPDATE builds SET updated_at = now() WHERE id = (SELECT build_id FROM build_files WHERE id = $1)")
@@ -815,9 +820,21 @@ fn row_to_header(row: &sqlx::postgres::PgRow) -> BuildHeader {
     }
 }
 
+/// Переименование/перенос файла в занятый путь должен давать понятный
+/// конфликт, а не внутреннюю ошибку PostgreSQL (UNIQUE(build_id, path)).
+fn unique_build_file_path(e: sqlx::Error) -> StoreError {
+    if let sqlx::Error::Database(db) = &e {
+        if db.constraint() == Some("build_files_build_id_path_key") {
+            return StoreError::NameTaken;
+        }
+    }
+    StoreError::from(e)
+}
+
 fn row_to_file(row: &sqlx::postgres::PgRow) -> BuildFileRow {
     BuildFileRow {
         id: row.get("id"),
+        build_id: row.get("build_id"),
         path: row.get("path"),
         sha1: row.get("sha1"),
         size_bytes: row.get("size_bytes"),

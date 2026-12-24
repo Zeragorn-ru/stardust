@@ -296,3 +296,24 @@
     font-size: 12px;
     margin: 6px 0 0;
 }
+
+/* ── UX файлового менеджера: сортировка, просмотр, перенос ─────── */
+.fm-sort {
+    display: inline-flex; align-items: center; gap: var(--space-2, 6px);
+    min-height: var(--control-h-sm, 32px); padding: 0 var(--space-2, 6px);
+    border: 1px solid var(--border); border-radius: var(--radius, 8px);
+    background: var(--panel-2); color: var(--text); font-size: var(--fs-sm, 13px);
+}
+.fm-sort select { border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
+.fm-sort-dir { border: 0; background: transparent; color: var(--muted); padding: 2px 4px; cursor: pointer; font-size: 15px; }
+.fm-sort-dir:hover { color: var(--accent); }
+.fm-preview-modal { max-width: min(900px, 94vw); }
+.fm-preview-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.fm-preview-head h3 { margin: 0; }
+.fm-preview-path { margin: 4px 0 12px; font-family: monospace; font-size: 12px; overflow-wrap: anywhere; }
+.fm-preview-code { margin: 0; padding: 14px; max-height: 62vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius); font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fm-preview-error { color: var(--danger-text, var(--danger)); margin: 8px 0; }
+
+.fm-quick-filters { display:flex; flex-wrap:wrap; gap:8px; margin:7px 0 9px; }
+.fm-quick-chip { border:1px solid var(--border); background:var(--surface); color:var(--muted); border-radius:999px; padding:5px 11px; font-size:12px; cursor:pointer; }
+.fm-quick-chip:hover { color:var(--text); border-color:var(--accent); background:var(--accent-tint); }

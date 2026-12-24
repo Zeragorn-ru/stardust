@@ -19,6 +19,7 @@ stardust-mod-fabric/logs/
 !*.env.example
 deploy/.env
 deploy/logs/
+deploy/data/
 *.pem
 *.sqlite
 *.sqlite3

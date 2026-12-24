@@ -1,0 +1,204 @@
+{
+  "challenges": {
+    "blazeandcave:challenges/a_million_blocks_away": {
+      "title": "Миллион блоков спустя",
+      "description": "Пропутешествуйте миллион блоков от спавна",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/abyss_lord": {
+      "title": "Лорд бездны",
+      "description": "Заполучите стак морских источников",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/ad_astra": {
+      "title": "К звёздам",
+      "description": "Достигните высоты в 10,000 блоков над миром",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/all_the_blocks": {
+      "title": "Абсолютно все блоки!",
+      "description": "Заполучите все возможные блоки!",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/all_the_items": {
+      "title": "Совершенно все предметы!",
+      "description": "Заполучите все возможные предметы!",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/at_the_rim_of_the_sky": {
+      "title": "На грани неба",
+      "description": "Убейте Эндер-дракона одним ударом с помощью булавы",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/biological_warfare": {
+      "title": "Биологическая война",
+      "description": "Убейте каждого моба в игре при помощи туманного зелья",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/constellation": {
+      "title": "Созвездие",
+      "description": "Соберите стак звёзд Незера",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/creepergeddon": {
+      "title": "Криперогеддон",
+      "description": "Заполучите стак голов крипера",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/death_from_all": {
+      "title": "Мальчик для битья",
+      "description": "Всем смертям назло",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/dragon_army": {
+      "title": "Драконья армия",
+      "description": "Заполучите стак голов дракона",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/dragon_vs_dragon_ii_electric_boogaloo": {
+      "title": "Дракон на Дракона II: Реванш",
+      "description": "Победите Эндер-дракона, надев при этом голову дракона… и не касаясь земли",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/dragon_vs_wither_the_pre_sequel": {
+      "title": "Дракон против визера: Приквел",
+      "description": "Победите визера, надев при этом голову Эндер-дракона… и не касаясь земли",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/endergeddon": {
+      "title": "Эндергеддон",
+      "description": "Отправьте каждого моба в Энд… а затем убейте их всех",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/explorer_of_worlds": {
+      "title": "Исследователь миров",
+      "description": "Исследуйте каждый биом в каждом измерении",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/global_vaccination": {
+      "title": "Глобальная вакцинация",
+      "description": "Излечите зомби-крестьянина каждой профессии… с каждого биома",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/hearts_of_the_stack": {
+      "title": "По зову сердца",
+      "description": "Соберите стак сердец моря",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/highway_to_hell": {
+      "title": "Шоссе в преисподнюю",
+      "description": "Отправьте каждого моба в Незер… а затем убейте их всех",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/i_am_loot": {
+      "title": "Я есть Лут!",
+      "description": "Обыщите все сундуки во всех данжах",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/im_in_space": {
+      "title": "Земля в иллюминаторе",
+      "description": "Пролевитируйте вверх на 256 блоков, благодаря шалкеру",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/immortal": {
+      "title": "Бессмертный",
+      "description": "Заполните весь ваш инвентарь тотемами бессмертия",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/lets_take_it_up_a_notch": {
+      "title": "Сверкающая улыбка",
+      "description": "Заполучите 64 зачарованных золотых яблока",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/nuclear_fusion": {
+      "title": "Термоядерная реакция",
+      "description": "Запустите молнией во всех мобов, которые могут трансформироваться… одновременно",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/overwarden": {
+      "title": "Хранителегеддон",
+      "description": "Создайте приятную обстановку, где в 100 метрах от вас находятся 50 хранителей",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/poglin": {
+      "title": "Поглин!",
+      "description": "Заполучите стак голов пиглина",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/potion_master": {
+      "title": "Зельемастер",
+      "description": "Убейте по одному мобу каждого вида при помощи взрывного зелья",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/riddle_me_this": {
+      "title": "Загадка",
+      "description": "Первое - создайте исчезающий компас;",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/rise_of_the_skeletons": {
+      "title": "Восстание скелетов",
+      "description": "Заполучите стак черепов скелета",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/stack_all_the_blocks": {
+      "title": "Блоков много не бывает!",
+      "description": "Заполучите по стаку каждого из блоков!",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/stack_all_the_items": {
+      "title": "Предметов много не бывает!",
+      "description": "Заполучите по стаку каждого из предметов!",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/stockbroker": {
+      "title": "Биржевик",
+      "description": "Поторгуйтесь с крестьянином каждой профессии каждого биома",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/telescopic": {
+      "title": "Телескоп",
+      "description": "Взгляните на каждого моба через подзорную трубу с расстояния не ближе 25 метров",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/the_devils_distance": {
+      "title": "Расстояние дьявола",
+      "description": "Воспользуйтесь Незером, чтобы переместиться как минимум на 666 км по Верхнему миру",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/the_perfect_run": {
+      "title": "Идеальный забег",
+      "description": "Вызовите Эндер-дракона, призовите иссушителя и инициируйте нападение на деревню в течение тридцати секунд… а затем победите их всех, не получив урона",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/the_world_is_ending": {
+      "title": "Конец света",
+      "description": "Вызовите десять визеров за раз",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/ultimate_enchanter": {
+      "title": "Магический прорыв",
+      "description": "Заполучите каждое зачарование всех возможных уровней",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/warlock": {
+      "title": "Чернокнижник",
+      "description": "Заполучите стак маяков",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/were_in_the_endgame_now": {
+      "title": "Финальное сражение",
+      "description": "Возведите деревню в Энде, а затем защитите её от нападения разбойников",
+      "color": "#ff2a2a"
+    },
+    "blazeandcave:challenges/zombie_apocalypse": {
+      "title": "Зомби-апокалипсис",
+      "description": "Заполучите стак голов зомби",
+      "color": "#ff2a2a"
+    },
+    "minecraft:nether/all_effects": {
+      "title": "Невозможное возможно!",
+      "description": "Испытайте все возможные эффекты одновременно",
+      "color": "#aaaaaa"
+    }
+  }
+}

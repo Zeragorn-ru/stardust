@@ -44,12 +44,26 @@ import {
   IconPuzzle,
   IconSearch,
   IconSettings,
+  IconSort,
+  IconMove,
+  IconEye,
   IconTrash,
   IconCheck,
 } from "./ui/icons";
 
 import "./FileManager.css";
 import { KINDS, guessKind } from "./fileUtils";
+import {
+  buildTree,
+  collectFolderPaths,
+  collectTreeIds,
+  sortFiles,
+  validateMinecraftPath,
+  type FileSortKey,
+  type FolderEntry,
+  type SortDirection,
+  type TreeNode,
+} from "./fileManagerUtils";
 
 const KIND_LABELS: Record<string, string> = {
   mod: "мод",
@@ -73,78 +87,6 @@ function pluralRu(n: number, one: string, few: string, many: string): string {
   if (n % 10 === 1) return one;
   if (n % 10 >= 2 && n % 10 <= 4) return few;
   return many;
-}
-
-// Подпапка текущего каталога с агрегатами по содержимому.
-interface FolderEntry {
-  name: string;
-  path: string; // полный путь каталога относительно .minecraft
-  fileCount: number;
-  totalSize: number;
-}
-
-// Узел дерева файлов: папка с прямыми файлами и вложенными папками.
-interface TreeNode extends FolderEntry {
-  files: BuildFile[];
-  children: TreeNode[];
-}
-
-/**
- * Строит дерево каталогов из плоского списка путей. Агрегаты (число файлов,
- * суммарный размер) — рекурсивные: папка показывает содержимое целиком.
- */
-function buildTree(files: BuildFile[]): TreeNode[] {
-  const root: TreeNode = {
-    name: "",
-    path: "",
-    fileCount: 0,
-    totalSize: 0,
-    files: [],
-    children: [],
-  };
-
-  for (const f of files) {
-    const parts = f.path.split("/");
-    let node = root;
-    for (let i = 0; i < parts.length - 1; i++) {
-      let child = node.children.find((c) => c.name === parts[i]);
-      if (!child) {
-        child = {
-          name: parts[i],
-          path: parts.slice(0, i + 1).join("/"),
-          fileCount: 0,
-          totalSize: 0,
-          files: [],
-          children: [],
-        };
-        node.children.push(child);
-      }
-      node = child;
-    }
-    node.files.push(f);
-  }
-
-  function finish(node: TreeNode): number {
-    node.children.sort((a, b) => a.name.localeCompare(b.name));
-    node.files.sort((a, b) => baseName(a.path).localeCompare(baseName(b.path)));
-    node.fileCount =
-      node.files.length +
-      node.children.reduce((sum, c) => sum + finish(c), 0);
-    node.totalSize =
-      node.files.reduce((s, f) => s + f.sizeBytes, 0) +
-      node.children.reduce((s, c) => s + c.totalSize, 0);
-    return node.fileCount;
-  }
-  finish(root);
-
-  return root.children;
-}
-
-/** Все id файлов поддерева (папка + вложенные) — для выделения содержимого. */
-function collectTreeIds(node: TreeNode): number[] {
-  const ids = node.files.map((f) => f.id);
-  for (const child of node.children) ids.push(...collectTreeIds(child));
-  return ids;
 }
 
 const KIND_FILTERS = ["mod", "config", "resource", "other"] as const;
@@ -254,6 +196,12 @@ export function FileManager({
   const [modSearchOpen, setModSearchOpen] = useState(false);
   // Свёрнутые папки дерева (по пути); по умолчанию дерево раскрыто целиком.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [sortKey, setSortKey] = useState<FileSortKey>("path");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [renaming, setRenaming] = useState<BuildFile | null>(null);
+  const [renamingFolder, setRenamingFolder] = useState<FolderEntry | null>(null);
+  const [moving, setMoving] = useState<BuildFile[] | null>(null);
+  const [preview, setPreview] = useState<BuildFile | null>(null);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FileFilters>(EMPTY_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -426,7 +374,7 @@ export function FileManager({
   const searchResults = useMemo(() => {
     if (!searching) return [];
     const q = searchQuery;
-    return files
+    return sortFiles(files
       .filter((f) => {
         if (filters.kind !== "all" && f.kind !== filters.kind) return false;
         if (filters.side !== "all" && f.side !== filters.side) return false;
@@ -449,15 +397,15 @@ export function FileManager({
           f.sha1.toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => a.path.localeCompare(b.path));
-  }, [files, filters, searchQuery, searching]);
+      , sortKey, sortDirection);
+  }, [files, filters, searchQuery, searching, sortKey, sortDirection]);
 
   // Файлы, видимые в текущем представлении (для «выбрать всё»): в дереве
   // видна вся сборка, в поиске — совпадения.
   const visibleFiles = searching ? searchResults : files;
   const allVisibleSelected =
     visibleFiles.length > 0 && visibleFiles.every((f) => selected.has(f.id));
-  const progressiveKey = `${searching ? query : ""}|${JSON.stringify(filters)}`;
+  const progressiveKey = `${searching ? query : ""}|${JSON.stringify(filters)}|${sortKey}|${sortDirection}`;
   const [visibleFileLimit, showMoreFiles] = useProgressiveLimit(
     visibleFiles.length,
     progressiveKey,
@@ -779,6 +727,56 @@ export function FileManager({
 
   const empty = files.length === 0;
 
+  // Быстрое переименование/перемещение одного файла через единый PATCH.
+  async function renameFile(f: BuildFile, nextPath: string) {
+    const error = validateMinecraftPath(nextPath);
+    if (error) { toast.error(error); return; }
+    const cleanPath = nextPath.trim().replace(/\/+$/, "");
+    if (cleanPath === f.path) return;
+    try {
+      await api.updateFile(f.id, { path: cleanPath });
+      toast.success("Файл переименован");
+      setRenaming(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Не удалось переименовать файл");
+    }
+  }
+
+  // Массовый перенос выделения в папку: батч с общим прогрессом.
+  async function moveFiles(targetDir: string) {
+    const list = moving ?? [];
+    if (list.length === 0) return;
+    const dir = targetDir.trim().replace(/\/+$/, "");
+    const error = dir ? validateMinecraftPath(`${dir}/placeholder`) : null;
+    if (error) { toast.error(error); return; }
+    const failed = await runBulk(list, async (f) => {
+      const nextPath = dir ? `${dir}/${baseName(f.path)}` : baseName(f.path);
+      await api.updateFile(f.id, { path: nextPath });
+    });
+    if (failed.length) toast.error(`Перенесено: ${list.length - failed.length}, ошибок: ${failed.length}`);
+    else toast.success(`Перенесено файлов: ${list.length}`);
+    setMoving(null);
+    onChanged();
+  }
+
+  // Переносит папку: каждый файл получает новый префикс пути.
+  async function renameFolder(folder: FolderEntry, nextPath: string) {
+    const error = validateMinecraftPath(`${nextPath}/x`);
+    if (error) { toast.error(error); return; }
+    const nextDir = nextPath.trim().replace(/\/+$/, "");
+    if (nextDir === folder.path) return;
+    const prefix = `${folder.path}/`;
+    const victims = files.filter((f) => f.path.startsWith(prefix));
+    const failed = await runBulk(victims, async (f) => {
+      await api.updateFile(f.id, { path: `${nextDir}/${f.path.slice(prefix.length)}` });
+    });
+    if (failed.length) toast.error(`Перенесено: ${victims.length - failed.length}, ошибок: ${failed.length}`);
+    else toast.success("Папка переименована");
+    setRenamingFolder(null);
+    onChanged();
+  }
+
   // Создаёт пустой файл по пути и открывает редактор. Папки материализуются
   // сервером сами — путь вводится целиком (напр. `config/options.txt`).
   async function createFile(name: string) {
@@ -955,6 +953,11 @@ export function FileManager({
                       },
                       "-",
                       {
+                        label: "Переименовать / переместить папку",
+                        icon: <IconMove size={15} />,
+                        onSelect: () => setRenamingFolder(node),
+                      },
+                      {
                         label:
                           archivingFolder === node.path
                             ? `Готовлю архив… (${pluralRu(node.fileCount, "файл", "файла", "файлов")})`
@@ -991,6 +994,9 @@ export function FileManager({
                     onDelete={() => removeFile(f)}
                     onEditProps={() => setEditingProps(f)}
                     onEdit={() => setEditing(f)}
+                    onRename={() => setRenaming(f)}
+                    onMove={() => setMoving([f])}
+                    onPreview={() => setPreview(f)}
                     modProfiles={modProfiles}
                     filters={filters}
                     onFilterProfile={filterByProfile}
@@ -1059,6 +1065,28 @@ export function FileManager({
           <IconCopy size={15} />
           <span className="fm-manifest-btn__label">manifest</span>
         </button>
+        <label className="fm-sort" title="Сортировка списка">
+          <IconSort size={14} />
+          <select
+            aria-label="Сортировать файлы"
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as FileSortKey)}
+          >
+            <option value="path">По пути</option>
+            <option value="size">По размеру</option>
+            <option value="kind">По типу</option>
+            <option value="status">По статусу</option>
+          </select>
+          <button
+            type="button"
+            className="fm-sort-dir"
+            aria-label={sortDirection === "asc" ? "Сортировать по возрастанию" : "Сортировать по убыванию"}
+            title={sortDirection === "asc" ? "По возрастанию" : "По убыванию"}
+            onClick={() => setSortDirection((d) => (d === "asc" ? "desc" : "asc"))}
+          >
+            {sortDirection === "asc" ? "↑" : "↓"}
+          </button>
+        </label>
         <div className="search">
           <IconSearch />
           <input
@@ -1151,6 +1179,13 @@ export function FileManager({
           </button>
         </div>
       )}
+
+      <div className="fm-quick-filters" aria-label="Быстрые фильтры">
+        <button type="button" className="fm-quick-chip" onClick={() => setFilters({ ...EMPTY_FILTERS, kind: "mod" })}>🧩 Все моды</button>
+        <button type="button" className="fm-quick-chip" onClick={() => setFilters({ ...EMPTY_FILTERS, kind: "config" })}>⚙️ Конфиги</button>
+        <button type="button" className="fm-quick-chip" onClick={() => setFilters({ ...EMPTY_FILTERS, disabled: "yes" })}>🚫 Отключённые</button>
+        <button type="button" className="fm-quick-chip" onClick={() => setSortKey("size")}>↕ По размеру</button>
+      </div>
 
       {filtersOpen && (
         <div className="fm-filter-panel">
@@ -1282,6 +1317,10 @@ export function FileManager({
           modProfiles={modProfiles}
           selectedProfiles={profilesOfSelected}
           onToggleProfile={bulkToggleProfile}
+          onMove={() => {
+            const sel = files.filter((f) => selected.has(f.id));
+            if (sel.length) setMoving(sel);
+          }}
           onSide={(s) => bulkPatch({ side: s }, `Сторона → ${sideLabel(s)}`)}
           onKind={(k) => bulkPatch({ kind: k }, `Тип → ${kindLabel(k)}`)}
           onOptional={(v) =>
@@ -1337,6 +1376,9 @@ export function FileManager({
                 onDelete={() => removeFile(f)}
                 onEditProps={() => setEditingProps(f)}
                 onEdit={() => setEditing(f)}
+                onRename={() => setRenaming(f)}
+                onMove={() => setMoving([f])}
+                onPreview={() => setPreview(f)}
                 modProfiles={modProfiles}
                 filters={filters}
                 onFilterProfile={filterByProfile}
@@ -1373,6 +1415,45 @@ export function FileManager({
 
           {renderNodes(tree, 0)}
         </div>
+      )}
+
+      {renaming && (
+        <PromptDialog
+          key="rename"
+          title="Переименовать файл"
+          label="Новый путь в .minecraft"
+          placeholder="напр. config/options.txt"
+          confirmText="Сохранить"
+          initialValue={renaming.path}
+          onCancel={() => setRenaming(null)}
+          onSubmit={async (value) => { await renameFile(renaming, value); }}
+        />
+      )}
+
+      {renamingFolder && (
+        <PromptDialog
+          key="rename-folder"
+          title={`Переименовать папку ${baseName(renamingFolder.path)}`}
+          label="Новый путь папки в .minecraft"
+          placeholder="напр. config/subdir"
+          confirmText="Сохранить"
+          initialValue={renamingFolder.path}
+          onCancel={() => setRenamingFolder(null)}
+          onSubmit={async (value) => { await renameFolder(renamingFolder, value); }}
+        />
+      )}
+
+      {moving && (
+        <MoveDialog
+          files={moving}
+          folders={collectFolderPaths(files)}
+          onCancel={() => setMoving(null)}
+          onSubmit={async (dir) => { await moveFiles(dir); }}
+        />
+      )}
+
+      {preview && (
+        <FilePreviewDialog file={preview} onClose={() => setPreview(null)} />
       )}
 
       {editing && (
@@ -1445,6 +1526,7 @@ function BulkBar({
   onOverwrite,
   onDisabled,
   onToggleProfile,
+  onMove,
   onDelete,
   onClear,
   onRetryFailed,
@@ -1475,6 +1557,7 @@ function BulkBar({
   onDisabled: (v: boolean) => void;
   /** Переключить членство выделенных файлов в профиле. */
   onToggleProfile: (key: string) => void;
+  onMove: () => void;
   onDelete: () => void;
   onClear: () => void;
   /** Повторить операцию для неудавшихся строк последнего прогона. */
@@ -1576,6 +1659,10 @@ function BulkBar({
       </button>
 
       <div className="fm-bulk-actions">
+        <button className="secondary" disabled={busy} onClick={onMove}>
+          <IconMove size={15} />
+          В папку…
+        </button>
         <button className="danger" disabled={busy} onClick={onDelete}>
           <IconTrash size={15} />
           Удалить
@@ -1768,6 +1855,7 @@ function PromptDialog({
   placeholder,
   confirmText,
   hint,
+  initialValue,
   onCancel,
   onSubmit,
 }: {
@@ -1776,10 +1864,11 @@ function PromptDialog({
   placeholder?: string;
   confirmText: string;
   hint?: string;
+  initialValue?: string;
   onCancel: () => void;
   onSubmit: (value: string) => void | Promise<void>;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initialValue ?? "");
   const [submitting, setSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock();
@@ -1879,6 +1968,9 @@ const FileRow = memo(function FileRow({
   onDelete,
   onEditProps,
   onEdit,
+  onRename,
+  onMove,
+  onPreview,
   onOpenDir,
   modProfiles,
   filters,
@@ -1891,6 +1983,9 @@ const FileRow = memo(function FileRow({
   onDelete: () => void;
   onEditProps: () => void;
   onEdit: () => void;
+  onRename?: () => void;
+  onMove?: () => void;
+  onPreview?: () => void;
   onOpenDir?: (dir: string) => void;
   modProfiles: ModProfile[];
   filters: FileFilters;
@@ -1930,6 +2025,15 @@ const FileRow = memo(function FileRow({
           icon: <IconSettings size={15} />,
           onSelect: onEditProps,
         },
+        ...(onPreview
+          ? [{ label: "Быстрый просмотр", icon: <IconEye size={15} />, onSelect: onPreview }]
+          : []),
+        ...(onRename
+          ? [{ label: "Переименовать / переместить", icon: <IconMove size={15} />, onSelect: onRename }]
+          : []),
+        ...(onMove
+          ? [{ label: "Перенести в папку…", icon: <IconMove size={15} />, onSelect: onMove }]
+          : []),
         ...(editable
           ? [
               {
@@ -2075,6 +2179,14 @@ const FileRow = memo(function FileRow({
           onClick={onEditProps}
         >
           <IconSettings size={15} />
+        </button>
+        <button
+          className="icon-only fm-rename-btn"
+          aria-label="Переименовать или переместить файл"
+          title="Переименовать / переместить"
+          onClick={onRename}
+        >
+          <IconMove size={15} />
         </button>
         <button
           className="mobile-more"
@@ -2742,6 +2854,96 @@ function FileSettingsDrawer({
           </button>
         </footer>
       </aside>
+    </div>
+  );
+}
+
+/** Быстрый перенос выделенных файлов в существующую или новую папку. */
+function MoveDialog({
+  files,
+  folders,
+  onCancel,
+  onSubmit,
+}: {
+  files: BuildFile[];
+  folders: string[];
+  onCancel: () => void;
+  onSubmit: (dir: string) => void | Promise<void>;
+}) {
+  const [dir, setDir] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useBodyScrollLock();
+  const tryClose = useDirtyGuard({
+    isDirty: () => Boolean(dir.trim()),
+    isBusy: submitting,
+    onClose: onCancel,
+    body: "Выбранная папка будет потеряна.",
+  });
+  useDialogFocus(dialogRef, () => void tryClose());
+
+  async function submit() {
+    if (submitting) return;
+    const error = dir.trim() ? validateMinecraftPath(`${dir.trim()}/x`) : null;
+    if (error) return;
+    setSubmitting(true);
+    try { await onSubmit(dir.trim()); } finally { setSubmitting(false); }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={() => void tryClose()}>
+      <div ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="fm-move-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <h3 id="fm-move-title">Перенести {pluralRu(files.length, "файл", "файла", "файлов")}</h3>
+        <p className="muted">Выберите папку или введите путь новой папки.</p>
+        <Field label="Папка назначения">
+          {(control) => (
+            <input id={control.id} aria-describedby={control.describedBy} className="fm-edit-input" list="fm-folders" value={dir} placeholder="напр. config/subdir" autoFocus onChange={(e) => setDir(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
+          )}
+        </Field>
+        <datalist id="fm-folders">{folders.map((folder) => <option key={folder} value={folder} />)}</datalist>
+        <div className="modal-actions">
+          <button onClick={() => void tryClose()} disabled={submitting}>Отмена</button>
+          <button className="primary" onClick={() => void submit()} disabled={submitting}>{submitting ? "…" : "Перенести"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Быстрый просмотр текстовых файлов без открытия полноценного редактора. */
+function FilePreviewDialog({ file, onClose }: { file: BuildFile; onClose: () => void }) {
+  const [content, setContent] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useBodyScrollLock();
+  useDialogFocus(dialogRef, onClose);
+
+  useEffect(() => {
+    let alive = true;
+    setContent(null);
+    setError(null);
+    if (!isEditable(file)) {
+      setError("Быстрый просмотр доступен для текстовых файлов до 1 МБ.");
+      return () => { alive = false; };
+    }
+    api.getFileContent(file.sha1)
+      .then((text) => { if (alive) setContent(text.slice(0, 32_000)); })
+      .catch((err) => { if (alive) setError(err instanceof ApiError ? err.message : "Не удалось загрузить файл"); });
+    return () => { alive = false; };
+  }, [file]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div ref={dialogRef} className="modal modal-wide fm-preview-modal" role="dialog" aria-modal="true" aria-labelledby="fm-preview-title" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <div className="fm-preview-head">
+          <h3 id="fm-preview-title">{baseName(file.path)}</h3>
+          <button className="icon-only" aria-label="Закрыть просмотр" onClick={onClose}><IconClose size={16} /></button>
+        </div>
+        <p className="muted fm-preview-path">{file.path}</p>
+        {error ? <p className="fm-preview-error">{error}</p> : content === null ? <p className="muted">Загрузка…</p> : (
+          <pre className="fm-preview-code">{content}{file.sizeBytes > 32_000 ? "\n\n…показаны первые 32 000 символов" : ""}</pre>
+        )}
+      </div>
     </div>
   );
 }

@@ -48,6 +48,12 @@ window.addEventListener('DOMContentLoaded', () => {
   if (location.pathname.startsWith('/guides/') && location.pathname !== '/guides/') renderGuideDetail(decodeURIComponent(location.pathname.slice('/guides/'.length)));
   else loadGuides();
   loadLeaderboards();
+  // Клик по числу в лидерборде «Сверхвызовы» → модалка со списком выполненных.
+  // Делегируем: строки лидерборда рисуются динамически.
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-sc-user]');
+    if (button) openSuperChallenges(button.dataset.scUser);
+  });
 });
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -422,6 +428,70 @@ function openPlayersModal(players, onlineCount) {
   document.body.appendChild(overlay);
 }
 
+/** Модалка «Сверхвызовы игрока»: список выполненных вызовов с названиями,
+ *  описаниями и цветами из каталога мода (бэкенд `/public/super-challenges`).
+ *  Оболочка — та же, что у модалки онлайна (players-overlay/players-modal);
+ *  строки списка — без рамок, заголовок окрашен цветом вызова. */
+function openSuperChallenges(username) {
+  if (!username || document.querySelector('.sc-overlay')) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'players-overlay sc-overlay';
+  overlay.setAttribute('role', 'presentation');
+  overlay.innerHTML = `
+    <div class="players-modal" role="dialog" aria-modal="true" aria-label="Сверхвызовы игрока ${escapeHtml(username)}">
+      <header class="players-modal__header">
+        <h2>Сверхвызовы</h2>
+        <span class="players-modal__count">${escapeHtml(username)}</span>
+        <button class="players-modal__close" type="button" aria-label="Закрыть">✕</button>
+      </header>
+      <div class="players-modal__body" data-sc-body><p class="muted">Загрузка…</p></div>
+    </div>`;
+  const close = () => {
+    if (overlay.classList.contains('players-overlay--closing')) return;
+    overlay.classList.add('players-overlay--closing');
+    overlay.querySelector('.players-modal').classList.add('players-modal--closing');
+    window.setTimeout(() => overlay.remove(), 180);
+    window.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector('.players-modal__close').addEventListener('click', close);
+  window.addEventListener('keydown', onKey, true);
+  document.body.appendChild(overlay);
+
+  fetchJson(`${adminBase}/public/super-challenges/${encodeURIComponent(username)}`)
+    .then((data) => {
+      const body = overlay.querySelector('[data-sc-body]');
+      if (!body || !overlay.isConnected) return;
+      const completed = Array.isArray(data?.completed) ? data.completed : [];
+      if (!completed.length) {
+        body.innerHTML = '<p class="muted">Пока нет выполненных сверхвызовов.</p>';
+        return;
+      }
+      body.innerHTML = completed.map((item) => {
+        // Цвет из каталога — только hex, чтобы не пропускать что-то в style.
+        const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : '';
+        const style = color ? ` style="color:${color}"` : '';
+        const description = item.description
+          ? `<span class="sc-row__desc">${escapeHtml(item.description)}</span>`
+          : '';
+        return `<div class="sc-row"><span class="sc-row__title"${style}>${escapeHtml(item.title || item.id || '—')}</span>${description}</div>`;
+      }).join('');
+    })
+    .catch(() => {
+      const body = overlay.querySelector('[data-sc-body]');
+      if (body && overlay.isConnected) body.innerHTML = '<p class="muted">Не удалось загрузить список.</p>';
+    });
+}
+
 /** Состав сборки: плитки из живого манифеста (/admin/manifest) и чипы возле скина. */
 function renderBuildPanel(manifest) {
   const name = document.querySelector('[data-build-name]');
@@ -517,7 +587,12 @@ async function loadLeaderboards() {
         const avatar = name
           ? `<img class="leaderboard-avatar" src="${adminBase}/public/avatars/${encodeURIComponent(name)}" alt="" loading="lazy" width="38" height="38">`
           : '<span class="leaderboard-avatar" aria-hidden="true">?</span>';
-        return `<div class="leaderboard-row${top}" style="--w:${share.toFixed(3)}"><span class="leaderboard-rank">${escapeHtml(entry.rank ?? index + 1)}</span>${avatar}<strong>${escapeHtml(name)}</strong><span class="leaderboard-value">${formatLeaderboardValue(category, entry.value)}</span></div>`;
+        // «Сверхвызовы» — кликабельны: открывают модалку со списком выполненных
+        // вызовов (названия/описания/цвета отдаёт бэкенд из каталога мода).
+        const value = category === 'completedSuperChallenges' && name
+          ? `<button type="button" class="leaderboard-value leaderboard-value--button" data-sc-user="${escapeHtml(name)}" title="Показать выполненные сверхвызовы">${formatLeaderboardValue(category, entry.value)}</button>`
+          : `<span class="leaderboard-value">${formatLeaderboardValue(category, entry.value)}</span>`;
+        return `<div class="leaderboard-row${top}" style="--w:${share.toFixed(3)}"><span class="leaderboard-rank">${escapeHtml(entry.rank ?? index + 1)}</span>${avatar}<strong>${escapeHtml(name)}</strong>${value}</div>`;
       }).join(''));
     });
   } catch { targets.forEach((target) => { settle(target, '<p class="muted">Лидерборд пока недоступен.</p>'); }); }

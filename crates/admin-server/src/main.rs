@@ -54,6 +54,7 @@ mod external_ai;
 mod external_research;
 mod minecraft_advancements;
 mod minecraft_xp;
+mod super_challenge_catalog;
 mod mods;
 mod shaders_public;
 
@@ -597,6 +598,10 @@ async fn main() {
         .route("/public/guides", get(public_guides))
         .route("/public/guides/:slug", get(public_guide))
         .route("/public/leaderboards", get(public_leaderboards))
+        .route(
+            "/public/super-challenges/:username",
+            get(public_super_challenges),
+        )
         .route("/public/site-showcase", get(public_site_showcase))
         .route("/public/server-status", get(public_server_status))
         .route("/public/avatars/:username", get(public_avatar))
@@ -2610,6 +2615,12 @@ fn validate_rel_path(path_str: &str) -> Result<(), ApiError> {
     if path_str.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "Пустой path"));
     }
+    if path_str.contains('\\') || path_str.starts_with('/') {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Недопустимый путь: используйте относительный путь с /",
+        ));
+    }
     let p = std::path::Path::new(path_str.trim());
     for comp in p.components() {
         match comp {
@@ -2796,6 +2807,9 @@ async fn install_one_mod(
 
 #[derive(Deserialize)]
 struct UpdateFileMeta {
+    /// Новый путь относительно `.minecraft` (переименование/перенос).
+    /// Отсутствие поля = путь не меняем.
+    path: Option<String>,
     side: Option<String>,
     kind: Option<String>,
     overwrite: Option<bool>,
@@ -2826,8 +2840,37 @@ async fn update_file(
 
     // Берём текущую строку, чтобы неуказанные поля остались прежними.
     let current = state.store.build_file(file_id).await.map_err(map_store)?;
+    let new_path = match patch.path {
+        Some(p) => {
+            validate_rel_path(&p)?;
+            let normalized = p.trim().trim_matches('/').to_string();
+            if normalized.is_empty() {
+                return Err(ApiError::new(StatusCode::BAD_REQUEST, "Пустой path"));
+            }
+            if normalized != current.path {
+                // Проверка до UPDATE даёт понятную 409; гонку двух одновременных
+                // переносов дополнительно ловит UNIQUE-констрейнт в store.
+                if state
+                    .store
+                    .build_files(current.build_id)
+                    .await
+                    .map_err(map_store)?
+                    .iter()
+                    .any(|f| f.id != file_id && f.path == normalized)
+                {
+                    return Err(ApiError::new(
+                        StatusCode::CONFLICT,
+                        "Файл с таким путём уже есть",
+                    ));
+                }
+            }
+            normalized
+        }
+        None => current.path,
+    };
 
     let meta = store::BuildFileMeta {
+        path: new_path,
         side: patch.side.unwrap_or(current.side),
         kind: patch.kind.unwrap_or(current.kind),
         overwrite: patch.overwrite.unwrap_or(current.overwrite),
@@ -6105,10 +6148,13 @@ async fn do_sync_stats(
             .await
             .is_ok()
         {
-            let (xp_level, completed_super_challenges) = tokio::join!(
+            let (xp_level, super_challenges) = tokio::join!(
                 read_leaderboard_metric("уровень опыта", uuid, minecraft_xp::read_xp_level(&sftp, &stats_path, uuid)),
-                read_leaderboard_metric("сверхвызовы", uuid, minecraft_advancements::read_super_challenge_count(&sftp, &stats_path, &name)),
+                read_leaderboard_metric("сверхвызовы", uuid, minecraft_advancements::read_super_challenges(&sftp, &stats_path, &name)),
             );
+            let (completed_super_challenges, completed_super_challenge_ids) = super_challenges
+                .map(|(count, ids)| (Some(count), Some(ids)))
+                .unwrap_or((None, None));
             if let Err(error) = state
                 .store
                 .set_live_leaderboard_stats(
@@ -6117,6 +6163,7 @@ async fn do_sync_stats(
                     xp_level,
                     stats.time_since_death_seconds,
                     completed_super_challenges,
+                    completed_super_challenge_ids,
                 )
                 .await
             {
@@ -6687,6 +6734,61 @@ async fn public_leaderboards(
         time_since_death: to_entries(time_since_death),
         completed_super_challenges: to_entries(completed_super_challenges),
     }))
+}
+
+/// `GET /public/super-challenges/:username` — выполненные сверхвызовы игрока
+/// с названиями, описаниями и цветами из каталога мода
+/// (`super_challenge_catalog`). Модалка лендинга у лидерборда «Сверхвызовы».
+async fn public_super_challenges(
+    State(state): State<Shared>,
+    Path(username): Path<String>,
+) -> Result<Json<PublicSuperChallenges>, ApiError> {
+    if !is_valid_username(&username) {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Некорректный ник"));
+    }
+    let completed = state
+        .store
+        .super_challenge_ids_for_username(&username)
+        .await
+        .map_err(map_store)?
+        .into_iter()
+        .map(|id| match super_challenge_catalog::lookup(&id) {
+            Some((title, description, color)) => PublicSuperChallenge {
+                id,
+                title: title.into(),
+                description: description.into(),
+                color: color.into(),
+            },
+            None => {
+                tracing::warn!(%id, "сверхвызов не в каталоге — перегенерируй scripts/gen-super-challenges.mjs");
+                PublicSuperChallenge {
+                    id: id.clone(),
+                    title: id,
+                    description: String::new(),
+                    color: String::new(),
+                }
+            }
+        })
+        .collect();
+    Ok(Json(PublicSuperChallenges {
+        username,
+        completed,
+    }))
+}
+
+#[derive(Serialize)]
+struct PublicSuperChallenge {
+    id: String,
+    title: String,
+    description: String,
+    color: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicSuperChallenges {
+    username: String,
+    completed: Vec<PublicSuperChallenge>,
 }
 
 /// Витрина на лендинге: случайный согласный игрок одним ответом — ник, скин
@@ -7993,6 +8095,15 @@ fn map_store(e: store::StoreError) -> ApiError {
 #[cfg(test)]
 mod tests {
     use crate::{is_valid_username, render_face};
+
+    #[test]
+    fn validate_rel_path_rejects_traversal() {
+        assert!(super::validate_rel_path("config/options.txt").is_ok());
+        assert!(super::validate_rel_path("../secret").is_err());
+        assert!(super::validate_rel_path("/etc/passwd").is_err());
+        assert!(super::validate_rel_path("config\\x").is_err());
+        assert!(super::validate_rel_path("   ").is_err());
+    }
 
     #[test]
     fn reads_mob_kills_and_played_time_since_death() {

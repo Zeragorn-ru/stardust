@@ -656,21 +656,42 @@ impl Store {
         experience_level: Option<i32>,
         time_since_death_seconds: i64,
         completed_super_challenges: Option<i64>,
+        completed_super_challenge_ids: Option<Vec<String>>,
     ) -> Result<(), StoreError> {
         sqlx::query(
             "UPDATE accounts SET mob_kills = $2,
                 experience_level = COALESCE($3, experience_level),
                 time_since_death_seconds = $4,
-                completed_super_challenges = COALESCE($5, completed_super_challenges) WHERE uuid = $1",
+                completed_super_challenges = COALESCE($5, completed_super_challenges),
+                completed_super_challenge_ids = COALESCE($6, completed_super_challenge_ids) WHERE uuid = $1",
         )
         .bind(normalize_uuid(uuid))
         .bind(mob_kills)
         .bind(experience_level.map(i64::from))
         .bind(time_since_death_seconds)
         .bind(completed_super_challenges)
+        .bind(completed_super_challenge_ids)
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// ID сверхвызовов, выполненных игроком (для модалки лендинга). Ник
+    /// регистронезависимый — как в `/public/avatars/:username`; у аккаунта
+    /// без синхронизации вернётся пустой список.
+    pub async fn super_challenge_ids_for_username(
+        &self,
+        username: &str,
+    ) -> Result<Vec<String>, StoreError> {
+        let row = sqlx::query(
+            "SELECT completed_super_challenge_ids FROM accounts WHERE username_lower = $1",
+        )
+        .bind(username.to_lowercase())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row
+            .and_then(|row| row.get::<Option<Vec<String>>, _>(0))
+            .unwrap_or_default())
     }
 
     async fn stat_leaderboard(
