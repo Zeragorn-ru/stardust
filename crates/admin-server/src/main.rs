@@ -6644,7 +6644,7 @@ async fn download_external_file(
     Path(sha): Path<String>,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
     require_admin(&state, &headers).await?;
-    let (kind, _filename, bytes) = state
+    let (kind, _filename, bytes, _attempts) = state
         .store
         .external_mod_file_bytes(&sha)
         .await

@@ -92,8 +92,9 @@ fn copy_truncated(file: &mut zip::read::ZipFile, out: &mut String, limit: usize)
     out.push_str(&String::from_utf8_lossy(&buf));
 }
 
-/// Один проход фонового воркера: берёт пачку образцов без вердикта и
-/// проверяет каждый. Конфигурация выключена — просто ничего не делает.
+/// Один проход фонового воркера: берёт пачку образцов без вердикта (включая
+/// 'failed' с истёкшей паузой и в пределах лимита попыток) и проверяет
+/// каждый. Конфигурация выключена — просто ничего не делает.
 pub async fn analyze_pending(state: &crate::Shared) -> Result<usize, String> {
     let config = crash_ai::load_config(&state.store).await?;
     let Some(config) = config else {
@@ -131,7 +132,7 @@ pub async fn analyze_file(state: &crate::Shared, sha256: &str) -> Result<crash_a
     let config = crash_ai::load_config(&state.store)
         .await?
         .ok_or_else(|| "AI-анализ не настроен или выключен".to_string())?;
-    let Some((kind, filename, bytes)) = state
+    let Some((kind, filename, bytes, ai_attempts)) = state
         .store
         .external_mod_file_bytes(sha256)
         .await
@@ -144,6 +145,7 @@ pub async fn analyze_file(state: &crate::Shared, sha256: &str) -> Result<crash_a
         kind,
         filename,
         bytes,
+        ai_attempts,
     };
     let verdict = run_analysis(state, &config, &pending).await?;
     apply_verdict_actions(state, &pending, &verdict).await;
@@ -179,7 +181,13 @@ async fn run_analysis(
             Ok(verdict)
         }
         Err(error) => {
-            let failure = crash_ai::Failure::new(error.clone());
+            // Счётчик попыток: воркер ретраит 'failed' до лимита
+            // (store::EXTERNAL_AI_MAX_ATTEMPTS), поэтому провал временного
+            // сбоя (квота/сеть провайдера) больше не запирает образец навсегда.
+            let mut failure = crash_ai::Failure::new(error.clone());
+            failure.attempts = u32::try_from(file.ai_attempts)
+                .unwrap_or(u32::MAX)
+                .saturating_add(1);
             let json = serde_json::to_value(&failure).unwrap_or_default();
             if let Err(e) = state
                 .store

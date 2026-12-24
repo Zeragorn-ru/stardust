@@ -23,6 +23,14 @@ pub const SETTING_SERVER_DOWN_AFTER_SECS: &str = "server_down_after_secs";
 
 const MAX_TELEMETRY_24H_ROWS: i64 = 100_000;
 
+/// Сколько попыток AI-анализа образца допускается, пока он не считается
+/// окончательно провалившимся ('failed' больше не ретраится).
+const EXTERNAL_AI_MAX_ATTEMPTS: i64 = 3;
+
+/// Пауза перед повтором 'failed'-образца (временный сбой провайдера
+/// должен пройти, прежде чем имеет смысл стучаться ещё раз).
+const EXTERNAL_AI_RETRY_AFTER_SECS: i64 = 6 * 60 * 60;
+
 fn telemetry_limit_query(table: &str, columns: &str) -> String {
     format!(
         "SELECT {columns} FROM {table} WHERE recorded_at >= $1 ORDER BY recorded_at LIMIT {MAX_TELEMETRY_24H_ROWS}"
@@ -129,6 +137,8 @@ pub struct PendingCrash {
     pub modpack_manifest_sha: Option<String>,
     /// Выборы игрока: опциональные моды «имя: вкл/выкл» (из details).
     pub player_choices: Option<Vec<String>>,
+    /// Число прошлых попыток AI-анализа (0 — ещё не падал).
+    pub ai_attempts: i64,
 }
 
 /// Образец стороннего файла (мод/ресурспак), скачанный от игрока:
@@ -161,6 +171,9 @@ pub struct PendingExternalFile {
     pub kind: String,
     pub filename: String,
     pub bytes: Vec<u8>,
+    /// Сколько попыток AI-анализа уже было (из `ai_verdict.attempts` у 'failed';
+    /// для новых образцов 0). Воркер ретраит временные сбои до лимита.
+    pub ai_attempts: i64,
 }
 
 /// Игрок с индивидуальным запретом сторонних файлов (админка).
@@ -602,16 +615,29 @@ impl Store {
     /// записи без статуса ИЛИ зависший 'pending' старше 30 минут (auth-server
     /// упал посреди немедленного разбора). Активный 'pending' не трогаем —
     /// его разбирает auth-server прямо сейчас.
+    ///
+    /// `'failed'` ретраится в том же окне (7 дней), пока попыток меньше
+    /// `EXTERNAL_AI_MAX_ATTEMPTS` и с последней неудачи прошло не меньше
+    /// `EXTERNAL_AI_RETRY_AFTER` — провалы чаще временные (квота/сеть
+    /// провайдера), и без ретрая краш залипал без разбора навсегда.
     pub async fn pending_crashes(&self, limit: i64) -> Result<Vec<PendingCrash>, StoreError> {
         let rows = sqlx::query(
-            "SELECT id, event_type, username, summary, details FROM server_logs
+            "SELECT id, event_type, username, summary, details,
+                    COALESCE((ai_analysis->>'attempts')::int, 0)::bigint AS ai_attempts
+             FROM server_logs
              WHERE event_type IN ('client_crash', 'server_crash')
                AND (ai_status IS NULL
-                    OR (ai_status = 'pending' AND recorded_at < now() - INTERVAL '30 minutes'))
+                    OR (ai_status = 'pending' AND recorded_at < now() - INTERVAL '30 minutes')
+                    OR (ai_status = 'failed'
+                        AND COALESCE((ai_analysis->>'attempts')::int, 0) < $2
+                        AND now() - COALESCE((ai_analysis->>'analyzedAt')::timestamptz, recorded_at)
+                            > $3::interval))
                AND recorded_at >= now() - INTERVAL '7 days'
              ORDER BY id LIMIT $1",
         )
         .bind(limit)
+        .bind(EXTERNAL_AI_MAX_ATTEMPTS)
+        .bind(format!("{EXTERNAL_AI_RETRY_AFTER_SECS} seconds"))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -635,6 +661,7 @@ impl Store {
                         .get("playerChoices")
                         .and_then(|v| serde_json::from_value(v.clone()).ok()),
                     details,
+                    ai_attempts: row.get("ai_attempts"),
                 }
             })
             .collect())
@@ -673,6 +700,9 @@ impl Store {
 
     /// Сохраняет образец. Первый приславший выигрывает: файл с известным
     /// хэшем не перезаписывается, даже после удаления байтов по TTL.
+    /// Исключение — 'failed'-образцы: повторный репорт оживляет их (свежие
+    /// байты + сброс вердикта), чтобы воркер проверил файл заново; иначе
+    /// временный сбой провайдера запирал вердикт навсегда.
     /// Проверяем хеш, чтобы нельзя было записать разные копии одних байтов
     /// под выдуманными хешами или подменить образец другого файла.
     pub async fn put_external_mod_file(
@@ -690,7 +720,16 @@ impl Store {
         sqlx::query(
             "INSERT INTO external_mod_files (sha256, kind, filename, size_bytes, bytes, reported_by)
              VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (sha256) DO NOTHING",
+             ON CONFLICT (sha256) DO UPDATE SET
+                 kind = EXCLUDED.kind,
+                 filename = EXCLUDED.filename,
+                 size_bytes = EXCLUDED.size_bytes,
+                 bytes = EXCLUDED.bytes,
+                 reported_by = EXCLUDED.reported_by,
+                 fetched_at = now(),
+                 ai_status = NULL,
+                 ai_verdict = NULL
+             WHERE external_mod_files.ai_status = 'failed'",
         )
         .bind(sha256)
         .bind(kind)
@@ -740,13 +779,16 @@ impl Store {
             .collect())
     }
 
-    /// Байты одного образца (для скачивания из админки).
+    /// Байты одного образца (для скачивания и ручной проверки из админки).
+    /// Последний элемент — число прошлых попыток AI-анализа.
     pub async fn external_mod_file_bytes(
         &self,
         sha256: &str,
-    ) -> Result<Option<(String, String, Vec<u8>)>, StoreError> {
-        let row = sqlx::query_as::<_, (String, String, Vec<u8>)>(
-            "SELECT kind, filename, bytes FROM external_mod_files
+    ) -> Result<Option<(String, String, Vec<u8>, i64)>, StoreError> {
+        let row = sqlx::query_as::<_, (String, String, Vec<u8>, i64)>(
+            "SELECT kind, filename, bytes,
+                    COALESCE((ai_verdict::jsonb->>'attempts')::int, 0)::bigint
+             FROM external_mod_files
              WHERE sha256 = $1 AND bytes IS NOT NULL
                AND fetched_at > now() - INTERVAL '168 hours'",
         )
@@ -795,18 +837,34 @@ impl Store {
 
     /// Образцы без AI-вердикта. Активный 'pending' не трогаем (его
     /// разбирает воркер прямо сейчас), зависший старше 30 минут — берём.
+    ///
+    /// `'failed'` ретраится, пока попыток меньше `EXTERNAL_AI_MAX_ATTEMPTS`
+    /// и с последней неудачи прошло не меньше `EXTERNAL_AI_RETRY_AFTER`:
+    /// типовая причина провала — временный сбой провайдера (квота, сеть),
+    /// и без ретрая образец залипал в 'failed' навсегда: вердикт не
+    /// приходил ни воркером, ни повторным репортом того же файла (см.
+    /// `put_external_mod_file`).
     pub async fn pending_external_files(
         &self,
         limit: i64,
     ) -> Result<Vec<PendingExternalFile>, StoreError> {
         let rows = sqlx::query(
-            "SELECT sha256, kind, filename, bytes FROM external_mod_files
+            "SELECT sha256, kind, filename, bytes,
+                    COALESCE((ai_verdict::jsonb->>'attempts')::int, 0)::bigint AS ai_attempts
+             FROM external_mod_files
              WHERE bytes IS NOT NULL AND fetched_at > now() - INTERVAL '168 hours'
                AND (ai_status IS NULL
-                    OR (ai_status = 'pending' AND fetched_at < now() - INTERVAL '30 minutes'))
+                    OR (ai_status = 'pending' AND fetched_at < now() - INTERVAL '30 minutes')
+                    OR (ai_status = 'failed'
+                        AND COALESCE((ai_verdict::jsonb->>'attempts')::int, 0) < $2
+                        AND now() - COALESCE(
+                                (ai_verdict::jsonb->>'analyzedAt')::timestamptz, fetched_at
+                            ) > $3::interval))
              ORDER BY fetched_at LIMIT $1",
         )
         .bind(limit)
+        .bind(EXTERNAL_AI_MAX_ATTEMPTS)
+        .bind(format!("{EXTERNAL_AI_RETRY_AFTER_SECS} seconds"))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
@@ -816,6 +874,7 @@ impl Store {
                 kind: row.get("kind"),
                 filename: row.get("filename"),
                 bytes: row.get("bytes"),
+                ai_attempts: row.get("ai_attempts"),
             })
             .collect())
     }

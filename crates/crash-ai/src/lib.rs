@@ -98,6 +98,11 @@ pub const MAX_ACTIONS: usize = 3;
 pub struct Failure {
     pub error: String,
     pub analyzed_at: String,
+    /// Сколько попыток анализа уже было. Временные сбои провайдера (квота,
+    /// сеть) ретраятся воркером, пока счётчик не дорастёт до лимита —
+    /// иначе образец залипает в 'failed' навсегда.
+    #[serde(default)]
+    pub attempts: u32,
 }
 
 impl Failure {
@@ -105,6 +110,7 @@ impl Failure {
         Self {
             error: error.into(),
             analyzed_at: now_rfc3339(),
+            attempts: 0,
         }
     }
 }

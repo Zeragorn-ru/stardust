@@ -22,7 +22,9 @@ pub async fn load_config(state: &crate::Shared) -> Result<Option<Config>, String
 ///
 /// Ошибка конфигурации (не настроен/выключен) — не ошибка: воркер просто
 /// ничего не делает. Ошибка отдельного анализа пишется в саму запись
-/// (`ai_status = failed`), чтобы не зацикливать ретраи навсегда.
+/// (`ai_status = failed`) со счётчиком попыток: воркер ретраит её до
+/// `store::EXTERNAL_AI_MAX_ATTEMPTS` с паузой — типовая причина провала
+/// временна (квота/сеть провайдера).
 pub async fn analyze_pending(state: &crate::Shared) -> Result<usize, String> {
     let config = match load_config(state).await? {
         Some(config) => config,
@@ -65,6 +67,12 @@ pub async fn analyze_log(state: &crate::Shared, id: i64) -> Result<Verdict, Stri
     if !matches!(crash.event_type.as_str(), "client_crash" | "server_crash") {
         return Err("это событие не является крашем".to_string());
     }
+    let ai_attempts = crash
+        .ai_analysis
+        .as_ref()
+        .and_then(|v| v.get("attempts"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     let pending = PendingCrash {
         id: crash.id,
         event_type: crash.event_type,
@@ -85,6 +93,7 @@ pub async fn analyze_log(state: &crate::Shared, id: i64) -> Result<Verdict, Stri
             .get("playerChoices")
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
         details: crash.details,
+        ai_attempts,
     };
     let verdict = run_analysis(state, &config, &pending).await?;
     notify_admins(state, &pending, &verdict).await;
@@ -118,7 +127,13 @@ async fn run_analysis(
             Ok(verdict)
         }
         Err(error) => {
-            let failure = Failure::new(error.clone());
+            // Счётчик попыток: воркер ретраит 'failed' до лимита
+            // (store::EXTERNAL_AI_MAX_ATTEMPTS) — типовая причина провала
+            // временна (квота/сеть провайдера).
+            let mut failure = Failure::new(error.clone());
+            failure.attempts = u32::try_from(crash.ai_attempts)
+                .unwrap_or(u32::MAX)
+                .saturating_add(1);
             let json = serde_json::to_value(&failure).unwrap_or_default();
             if let Err(e) = state.store.set_crash_ai(crash.id, "failed", &json).await {
                 tracing::warn!("[crash-ai] запись ошибки #{}: {e}", crash.id);
