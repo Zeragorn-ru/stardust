@@ -428,10 +428,10 @@ function openPlayersModal(players, onlineCount) {
   document.body.appendChild(overlay);
 }
 
-/** Модалка «Сверхвызовы игрока»: список выполненных вызовов с названиями,
- *  описаниями и цветами из каталога мода (бэкенд `/public/super-challenges`).
+/** Модалка «Сверхвызовы игрока»: список выполненных вызовов с названиями
+ *  и описаниями из каталога мода (бэкенд `/public/super-challenges`).
  *  Оболочка — та же, что у модалки онлайна (players-overlay/players-modal);
- *  строки списка — без рамок, заголовок окрашен цветом вызова. */
+ *  строки списка — без рамок, название красным, описание обычным текстом. */
 function openSuperChallenges(username) {
   if (!username || document.querySelector('.sc-overlay')) return;
   const overlay = document.createElement('div');
@@ -477,13 +477,10 @@ function openSuperChallenges(username) {
         return;
       }
       body.innerHTML = completed.map((item) => {
-        // Цвет из каталога — только hex, чтобы не пропускать что-то в style.
-        const color = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : '';
-        const style = color ? ` style="color:${color}"` : '';
         const description = item.description
           ? `<span class="sc-row__desc">${escapeHtml(item.description)}</span>`
           : '';
-        return `<div class="sc-row"><span class="sc-row__title"${style}>${escapeHtml(item.title || item.id || '—')}</span>${description}</div>`;
+        return `<div class="sc-row"><span class="sc-row__title">${escapeHtml(item.title || item.id || '—')}</span>${description}</div>`;
       }).join('');
     })
     .catch(() => {
