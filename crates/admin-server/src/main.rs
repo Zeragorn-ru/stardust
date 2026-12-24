@@ -428,6 +428,11 @@ async fn main() {
         .route("/api/logout", post(logout))
         .route("/api/me", get(me))
         .route("/api/settings", get(get_settings).put(update_settings))
+        .route(
+            "/api/settings/maintenance",
+            get(get_maintenance).put(update_maintenance),
+        )
+        .route("/public/maintenance", get(public_maintenance))
         .route("/api/news", get(list_news).post(create_news))
         .route(
             "/api/news/:id",
@@ -6859,12 +6864,72 @@ async fn public_guide(
     Ok(Json(guide_to_dto(guide)))
 }
 
+async fn get_maintenance(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<protocol::MaintenanceStatus>, ApiError> {
+    require_admin(&state, &headers).await?;
+    Ok(Json(state.store.maintenance_status().await.map_err(map_store)?))
+}
+
+async fn update_maintenance(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(status): Json<protocol::MaintenanceStatus>,
+) -> Result<Json<protocol::MaintenanceStatus>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let status = validate_maintenance(status)?;
+    state
+        .store
+        .set_maintenance_status(&status)
+        .await
+        .map_err(map_store)?;
+    Ok(Json(status))
+}
+
+fn validate_maintenance(
+    mut status: protocol::MaintenanceStatus,
+) -> Result<protocol::MaintenanceStatus, ApiError> {
+    status.comment = status.comment.trim().to_owned();
+    if status.comment.chars().count() > protocol::MAINTENANCE_COMMENT_MAX_CHARS {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Комментарий к техработам не должен превышать 280 символов",
+        ));
+    }
+    Ok(status)
+}
+
+async fn load_public_maintenance(state: &Shared) -> Result<protocol::MaintenanceStatus, ApiError> {
+    let mut status = state.store.maintenance_status().await.map_err(map_store)?;
+    if !status.enabled {
+        status.comment.clear();
+    }
+    Ok(status)
+}
+
+async fn public_maintenance(State(state): State<Shared>) -> Result<Response, ApiError> {
+    let status = load_public_maintenance(&state).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(status)).into_response())
+}
+
 /// Публичный статус игрового сервера для лендинга: живость оцениваем по
 /// свежести телеметрии (тот же порог `server_down_after_secs`, что в алертах),
 /// онлайн и TPS — из последней выборки. `no-store`: статус всегда актуальный.
-async fn public_server_status(
-    State(state): State<Shared>,
-) -> Result<Response, ApiError> {
+async fn public_server_status(State(state): State<Shared>) -> Result<Response, ApiError> {
+    let maintenance = load_public_maintenance(&state).await?;
+    if maintenance.enabled {
+        let dto = ServerStatusDto {
+            maintenance,
+            online: false,
+            online_count: 0,
+            players: Vec::new(),
+            tps: 0.0,
+            mspt: 0.0,
+            last_update_secs: None,
+        };
+        return Ok(([(header::CACHE_CONTROL, "no-store")], Json(dto)).into_response());
+    }
     let latest = state
         .store
         .latest_telemetry_with_age()
@@ -6880,6 +6945,7 @@ async fn public_server_status(
     let Some((latest, players, age_secs)) = latest else {
         // Телеметрии ещё не было вообще — сервер «не настроен» присылать.
         let dto = ServerStatusDto {
+            maintenance,
             online: false,
             online_count: 0,
             players: Vec::new(),
@@ -6890,6 +6956,7 @@ async fn public_server_status(
         return Ok(([(header::CACHE_CONTROL, "no-store")], Json(dto)).into_response());
     };
     let dto = ServerStatusDto {
+        maintenance,
         online: age_secs <= down_after,
         online_count: latest.online_count,
         players,
@@ -6902,6 +6969,7 @@ async fn public_server_status(
 
 #[derive(Serialize)]
 struct ServerStatusDto {
+    maintenance: protocol::MaintenanceStatus,
     online: bool,
     #[serde(rename = "onlineCount")]
     online_count: i32,
@@ -8095,6 +8163,25 @@ fn map_store(e: store::StoreError) -> ApiError {
 #[cfg(test)]
 mod tests {
     use crate::{is_valid_username, render_face};
+
+    #[test]
+    fn maintenance_comment_is_trimmed_and_limited_by_characters() {
+        let limit = protocol::MAINTENANCE_COMMENT_MAX_CHARS;
+        let comment = "я".repeat(limit);
+        let valid = super::validate_maintenance(protocol::MaintenanceStatus {
+            enabled: true,
+            comment: format!("  {comment}\n"),
+        })
+        .unwrap();
+        assert!(valid.enabled);
+        assert_eq!(valid.comment, comment);
+        let error = super::validate_maintenance(protocol::MaintenanceStatus {
+            enabled: false,
+            comment: "я".repeat(limit + 1),
+        })
+        .unwrap_err();
+        assert_eq!(error.status, super::StatusCode::BAD_REQUEST);
+    }
 
     #[test]
     fn validate_rel_path_rejects_traversal() {

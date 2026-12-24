@@ -37,7 +37,9 @@ public final class StardustFabricMod implements ModInitializer {
         // Тумблер портала в Энд: config/stardust/end_portal.json (ленивое чтение при старте).
         StardustEndPortalToggle.init(FabricLoader.getInstance().getConfigDir());
 
+        ServerLifecycleEvents.SERVER_STARTING.register(StardustServerLifecycle::onServerStarting);
         ServerLifecycleEvents.SERVER_STARTED.register(StardustServerLifecycle::onServerStarted);
+        ServerLifecycleEvents.SERVER_STOPPING.register(StardustMaintenance::stop);
         ServerLifecycleEvents.SERVER_STOPPED.register(StardustServerLifecycle::onServerStopped);
         ServerTickEvents.END_SERVER_TICK.register(StardustServerLifecycle::onServerTick);
         // Чат: false = не отправлять vanilla-сообщение (заменяем своим форматом).
@@ -48,6 +50,7 @@ public final class StardustFabricMod implements ModInitializer {
 
         // Вход/выход игроков: уведомления чата + пересчёт супер-челленджей.
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            StardustMaintenance.onJoin(server, handler.getPlayer());
             StardustSuperChallengeHealth.onPlayerLogin(handler.getPlayer());
             StardustChatNotifications.onPlayerJoin(handler.getPlayer());
         });

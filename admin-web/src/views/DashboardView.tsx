@@ -5,6 +5,7 @@
 // и не валит остальные.
 
 import { Link } from "react-router-dom";
+import { MaintenanceCard } from "../ui/MaintenanceCard";
 import { api } from "../api";
 import type { ServerTelemetry } from "../types";
 import { LogTable, Metric, SectionCard } from "../ui/kit";
@@ -62,6 +63,7 @@ export function DashboardView() {
   return (
     <div className="kit-dashboard">
       <ServerSection telemetry={telemetry} />
+      <MaintenanceCard />
       <div className="kit-two-col">
         <PlayersSection telemetry={telemetry} />
         <BuildsSection />

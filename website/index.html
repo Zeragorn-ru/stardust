@@ -60,7 +60,7 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow"><span class="status-dot" data-health-dot></span><span data-health-label>Проверяем сервер</span></p>
+          <p class="eyebrow" data-health-summary><span class="status-dot" data-health-dot></span><span data-health-label>Проверяем сервер</span></p>
           <h1 class="hero-title">
             <span class="line">Свой мир.</span>
             <span class="line"><span class="grad">Одна кнопка.</span></span>
@@ -90,12 +90,14 @@
 
       <!-- Пилюля онлайна: живость и список — из /admin/public/server-status (телеметрия). -->
       <div class="container">
-        <div class="online-pill" aria-label="Игроки онлайн">
-          <span class="status-dot" data-health-dot></span>
+        <div class="online-pill">
+          <span class="status-dot" data-health-dot aria-hidden="true"></span>
           <strong data-server-players>—</strong>
-          <span class="online-pill__label">сейчас в игре</span>
+          <span class="online-pill__label" data-players-label>сейчас в игре</span>
+          <strong class="online-pill__maintenance" data-maintenance-label hidden>Тех-работы</strong>
           <button class="players-button" type="button" data-players-modal hidden>Все игроки</button>
         </div>
+        <p class="maintenance-comment" data-maintenance-comment hidden></p>
       </div>
     </section>
 

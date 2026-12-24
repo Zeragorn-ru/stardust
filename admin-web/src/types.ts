@@ -88,6 +88,11 @@ export interface Settings {
   curseforgeApiKeySet?: boolean;
 }
 
+export interface MaintenanceStatus {
+  enabled: boolean;
+  comment: string;
+}
+
 // ───── Сезоны и релизы лаунчера ─────
 
 /** Сезон из GET /api/seasons (новые сверху). */

@@ -42,8 +42,7 @@ final class StardustTabIntegration {
         StardustFabricMod.LOGGER.info("Stardust: обновление кеша запрошено.");
     }
 
-    static synchronized void reloadConfig() {
-        StardustServerConfig config = StardustServerConfig.load(FabricLoader.getInstance().getConfigDir());
+    static synchronized void reloadConfig(StardustServerConfig config) {
         authUrl = config.authUrl();
         refreshSecs = config.refreshIntervalSeconds();
         debug = config.debug();

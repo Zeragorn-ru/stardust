@@ -1938,6 +1938,10 @@ button,
     position: relative;
 }
 
+.hero__stat--maintenance {
+    padding-right: 24px;
+}
+
 .server-players-line {
     display: flex;
     align-items: center;
@@ -1964,7 +1968,16 @@ button,
     opacity: 0.5;
 }
 
+.hero__stat-comment {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .hero__stat-value--online { color: var(--emerald); }
+.hero__stat-value--maintenance { color: var(--sky-blue); }
 .hero__stat-value--offline { opacity: 0.4; }
 .hero__stat-value--muted  { opacity: 0.4; }
 .hero__stat-unit { font-size: 12px; font-weight: 600; opacity: 0.6; }

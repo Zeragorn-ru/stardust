@@ -3,6 +3,16 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Режим доступа к игровому серверу и публичный комментарий для игроков.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceStatus {
+    pub enabled: bool,
+    pub comment: String,
+}
+
+pub const MAINTENANCE_COMMENT_MAX_CHARS: usize = 280;
+
 /// Краткая карточка новости для кнопки лаунчера.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

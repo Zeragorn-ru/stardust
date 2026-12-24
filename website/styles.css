@@ -21,6 +21,7 @@
   --gold-hover: #ffd66b;
   --coral: #ff7a8a;
   --mint: #7ee0b0;
+  --maintenance-blue: #86b7ff;
 
   --display: 'Unbounded Variable', 'Unbounded', ui-sans-serif, system-ui, sans-serif;
   --sans: 'Onest Variable', 'Onest', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -194,7 +195,9 @@ body::before {
   animation: rise .6s var(--ease) both;
 }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 0 rgba(126, 224, 176, .5); animation: pulse 2.4s ease-out infinite; }
+.eyebrow--inactive { visibility: hidden; }
 .status-dot.offline { background: var(--coral); animation: none; box-shadow: 0 0 12px rgba(255, 122, 138, .5); }
+.status-dot.maintenance { background: var(--maintenance-blue); animation: none; box-shadow: none; }
 @keyframes pulse { 70%, 100% { box-shadow: 0 0 0 9px rgba(126, 224, 176, 0); } }
 
 .hero-title {
@@ -334,7 +337,16 @@ body::before {
   box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .7);
 }
 .online-pill strong { min-width: 2ch; font-family: var(--mono); font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold); }
+.online-pill strong.online-pill__maintenance { color: var(--maintenance-blue); font-size: 1rem; }
 .online-pill__label { color: var(--dim); font-family: var(--mono); font-size: .74rem; }
+.maintenance-comment {
+  max-width: 56ch;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: .92rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .players-button {
   padding: 8px 14px;
   color: var(--ink);
