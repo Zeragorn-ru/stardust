@@ -30,7 +30,13 @@ jobs:
           test ! -e target
           build_dir=$(mktemp -d "$RUNNER_TEMP/stardust-v1.0.57.XXXXXX")
           printf 'BUILD_DIR=%s\nCARGO_HOME=%s/cargo\nnpm_config_cache=%s/npm\nRUSTC_WRAPPER=\n' "$build_dir" "$build_dir" "$build_dir" >> "$GITHUB_ENV"
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup="$HOME/.cargo/bin/rustup"
+          "$rustup" target add --toolchain 1.96.0 aarch64-apple-darwin x86_64-apple-darwin
+          rustc=$("$rustup" which --toolchain 1.96.0 rustc)
+          dirname "$rustc" >> "$GITHUB_PATH"
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            test -n "$(find "$("$rustc" --print target-libdir --target "$target")" -name 'libcore-*.rlib' -print -quit)"
+          done
       - uses: ./.github/actions/launcher-install-deps
       - uses: ./.github/actions/launcher-set-version
         with:
