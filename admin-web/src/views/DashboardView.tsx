@@ -74,8 +74,9 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
   const rawSamples = telemetry.data?.samples;
   const samples = Array.isArray(rawSamples) ? rawSamples : [];
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
+  const averageOnline = telemetry.data?.averageOnline;
 
-  // Скользящие средние TPS/MSPT — как в мобильном обзоре: now / 5 мин / 10 мин.
+  // Текущие TPS/MSPT уже в сводке; здесь только средние за 5 и 10 минут.
   const avg = (field: "tps" | "mspt", count: number) => {
     const slice = samples.slice(-count);
     return slice.length > 0 ? slice.reduce((sum, sample) => sum + sample[field], 0) / slice.length : null;
@@ -88,18 +89,25 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
   return (
     <SectionCard
       title="Сервер"
-      subtitle={
-        latest
-          ? `Последний сэмпл: ${formatDateTime(latest.recordedAt)} · средний онлайн за сутки: ${
-              telemetry.data?.averageOnline?.toFixed(1) ?? "—"
-            }`
-          : undefined
-      }
+      subtitle={latest ? `Последний замер: ${formatDateTime(latest.recordedAt)}` : undefined}
       loading={telemetry.loading}
       error={telemetry.error}
     >
       <div className="kit-metric-row">
-        <Metric value={latest?.onlineCount ?? "—"} label="Онлайн" hero />
+        <Metric
+          value={latest?.onlineCount ?? "—"}
+          label="Онлайн"
+          hero
+          hint={latest && (
+            <span className="kit-online-details">
+              {averageOnline != null && <span>В среднем за сутки: {averageOnline.toFixed(1)}</span>}
+              {latest.players.length > 0 && (
+                /* Ники из телеметрии — контент игрока: эмодзи через McText. */
+                <span className="kit-online-players-list">{latest.players.map((player) => <McText key={player} text={player} />)}</span>
+              )}
+            </span>
+          )}
+        />
         <Metric value={latest ? latest.tps.toFixed(1) : "—"} label="TPS" state={latest && latest.tps >= 19 ? "ok" : "warn"} />
         <Metric
           value={latest ? latest.mspt.toFixed(1) : "—"}
@@ -113,28 +121,19 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
           <div className="kit-perf-avg-col">
             <span className="kit-perf-avg-label">TPS</span>
             <span className="kit-perf-avg-values">
-              <span title="Сейчас">{latest ? latest.tps.toFixed(1) : "—"}</span>
               <span title="Среднее за 5 минут">{tps5?.toFixed(1) ?? "—"}</span>
               <span title="Среднее за 10 минут">{tps10?.toFixed(1) ?? "—"}</span>
             </span>
-            <span className="kit-perf-avg-captions"><span>now</span><span>5 мин</span><span>10 мин</span></span>
+            <span className="kit-perf-avg-captions"><span>5 мин</span><span>10 мин</span></span>
           </div>
           <div className="kit-perf-avg-col">
             <span className="kit-perf-avg-label">MSPT</span>
             <span className="kit-perf-avg-values">
-              <span title="Сейчас">{latest ? latest.mspt.toFixed(1) : "—"}</span>
               <span title="Среднее за 5 минут">{mspt5?.toFixed(1) ?? "—"}</span>
               <span title="Среднее за 10 минут">{mspt10?.toFixed(1) ?? "—"}</span>
             </span>
-            <span className="kit-perf-avg-captions"><span>now</span><span>5 мин</span><span>10 мин</span></span>
+            <span className="kit-perf-avg-captions"><span>5 мин</span><span>10 мин</span></span>
           </div>
-        </div>
-      )}
-      {latest && latest.players.length > 0 && (
-        <div className="kit-online-players">
-          <span className="kit-online-players-label">Сейчас онлайн</span>
-          {/* Ники из телеметрии — контент игрока: эмодзи через McText. */}
-          <span className="kit-online-players-list">{latest.players.map((player) => <McText key={player} text={player} />)}</span>
         </div>
       )}
       <div>

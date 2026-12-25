@@ -25,6 +25,7 @@
   list-style: none;
   padding: 0;
   margin: 0 0 4px;
+  justify-content: space-between;
 }
 
 .kit-chart-legend li {
@@ -32,10 +33,6 @@
   align-items: center;
   gap: 6px;
   color: var(--text);
-}
-
-.kit-chart-reference {
-  color: var(--muted);
 }
 
 .kit-chart-series--blue {
@@ -64,6 +61,10 @@
 
 .kit-chart-grid line {
   stroke: var(--border-strong);
+}
+
+.kit-chart-grid .kit-chart-axis-rule {
+  stroke: var(--chart-series);
 }
 
 .kit-chart-grid text {
@@ -127,6 +128,7 @@
   line-height: 1.5;
 }
 
+.kit-chart-prompt,
 .kit-chart-readout time {
   color: var(--muted);
 }
