@@ -21,7 +21,7 @@ export function MaintenanceCard() {
     try {
       const next = await api.getMaintenance();
       setStatus(next);
-      setDraft(next.comment);
+      setDraft(next.comment ?? "");
     } catch (err) {
       setLoadError(err instanceof ApiError
         ? `Не удалось загрузить режим техработ: ${err.message}`

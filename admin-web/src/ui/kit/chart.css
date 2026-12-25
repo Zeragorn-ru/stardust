@@ -59,6 +59,28 @@
   pointer-events: none;
 }
 
+/* Пороговые уровни (MSPT 40/50): пунктир warn-цвета, bad — danger.
+   Подпись значения — мелким справа над линией. */
+.kit-chart-threshold line {
+  stroke: var(--kit-warn);
+  stroke-dasharray: 5 5;
+  opacity: 0.75;
+}
+
+.kit-chart-threshold--bad line {
+  stroke: var(--kit-bad);
+}
+
+.kit-chart-threshold text {
+  fill: var(--kit-warn);
+  font: 700 11px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.kit-chart-threshold--bad text {
+  fill: var(--kit-bad);
+}
+
 .kit-chart-marker {
   fill: var(--chart-series);
   stroke: var(--text);

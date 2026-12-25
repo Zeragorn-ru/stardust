@@ -14,6 +14,22 @@ export interface ChartProps {
   maxGapMs: number;
   height?: number;
   ariaLabel: string;
+  /**
+   * Единица измерения серии (шапка над графиком и текст readout).
+   * По умолчанию — «Игроков» (онлайн). Для MSPT/TPS передают своё.
+   */
+  unit?: string;
+  /**
+   * Форматтер значения в readout и таблице замеров. По умолчанию
+   * целое число (онлайн); для дробных метрик передают .toFixed(1).
+   */
+  formatValue?: (v: number) => string;
+  /**
+   * Пороги [warn, bad]: левее warn зона нормы (подкраска сетки не нужна),
+   * между warn и bad — warn, выше — bad. Рисует горизонтальные пунктиры
+   * на уровнях порогов с подписями справа.
+   */
+  thresholds?: [number, number];
 }
 
 const HOUR_MS = 3_600_000;
@@ -52,7 +68,7 @@ function axisStep(peak: number) {
   return ([1, 2, 5, 10].find((step) => step * scale >= target) ?? 10) * scale;
 }
 
-export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }: ChartProps) {
+export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, unit = "Игроков", formatValue = String, thresholds }: ChartProps) {
   const plotRef = useRef<HTMLDivElement>(null);
   const touch = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
   const hintId = useId();
@@ -155,12 +171,12 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }:
     setChosen(points[Math.max(0, Math.min(points.length - 1, next))].t);
   }
 
-  if (!latest) return <p className="kit-chart-empty">Нет замеров онлайна за этот период.</p>;
+  if (!latest) return <p className="kit-chart-empty">Нет замеров за этот период.</p>;
 
   const readoutTime = selectedTime ?? latest.t;
   return (
     <div className="kit-chart">
-      <span className="kit-chart-unit">Игроков</span>
+      <span className="kit-chart-unit">{unit}</span>
       <div
         ref={plotRef}
         className="kit-chart-plot"
@@ -172,7 +188,7 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }:
         aria-valuemin={0}
         aria-valuemax={Math.ceil((end - start) / 1000)}
         aria-valuenow={Math.round((readoutTime - start) / 1000)}
-        aria-valuetext={`${fullTime.format(readoutTime)}, ${point ? `онлайн: ${point.v}` : "нет замера"}`}
+        aria-valuetext={`${fullTime.format(readoutTime)}, ${point ? `${unit.toLowerCase()}: ${formatValue(point.v)}` : "нет замера"}`}
         onKeyDown={onKeyDown}
         onPointerMove={onPointerMove}
         onPointerLeave={() => setPreview(null)}
@@ -199,6 +215,17 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }:
                   <text x={geometry.left - 7} y={geometry.y(v)} dy=".35em" textAnchor="end">{v}</text>
                 </g>
               ))}
+              {thresholds?.map((limit, i) => {
+                // Порог виден, только если попадает в вертикальный диапазон шкалы.
+                const y = geometry.y(limit);
+                if (y < geometry.top || y > geometry.bottom) return null;
+                return (
+                  <g key={limit} className={`kit-chart-threshold${i === 1 ? " kit-chart-threshold--bad" : ""}`}>
+                    <line x1={geometry.left} x2={geometry.right} y1={y} y2={y} />
+                    <text x={geometry.right - 4} y={y} dy="-3px" textAnchor="end">{formatValue(limit)}</text>
+                  </g>
+                );
+              })}
               {geometry.xTicks.map((t, i) => {
                 const date = tickDate.format(t);
                 return (
@@ -221,16 +248,16 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel }:
         )}
       </div>
       <div className="kit-chart-readout">
-        <strong>{point ? `Онлайн: ${point.v}` : "Нет замера"}</strong>
+        <strong>{point ? `${unit}: ${formatValue(point.v)}` : "Нет замера"}</strong>
         <time dateTime={new Date(readoutTime).toISOString()}>{fullTime.format(readoutTime)}</time>
       </div>
       <p className="kit-chart-hint" id={hintId}>Коснитесь графика или используйте стрелки. Разрыв линии означает, что замеров нет.</p>
-      <ChartTable points={points} ariaLabel={ariaLabel} />
+      <ChartTable points={points} unit={unit} formatValue={formatValue} ariaLabel={ariaLabel} />
     </div>
   );
 }
 
-function ChartTable({ points, ariaLabel }: { points: ChartPoint[]; ariaLabel: string }) {
+function ChartTable({ points, unit, formatValue, ariaLabel }: { points: ChartPoint[]; unit: string; formatValue: (v: number) => string; ariaLabel: string }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const pageCount = Math.ceil(points.length / TABLE_PAGE_SIZE);
@@ -248,9 +275,9 @@ function ChartTable({ points, ariaLabel }: { points: ChartPoint[]; ariaLabel: st
             <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}>Старее</button>
           </div>}
           <table aria-label={ariaLabel}>
-            <thead><tr><th scope="col">Время замера</th><th scope="col">Игроков</th></tr></thead>
+            <thead><tr><th scope="col">Время замера</th><th scope="col">{unit}</th></tr></thead>
             <tbody>{rows.map(({ t, v }) => (
-              <tr key={t}><td><time dateTime={new Date(t).toISOString()}>{fullTime.format(t)}</time></td><td>{v}</td></tr>
+              <tr key={t}><td><time dateTime={new Date(t).toISOString()}>{fullTime.format(t)}</time></td><td>{formatValue(v)}</td></tr>
             ))}</tbody>
           </table>
         </>

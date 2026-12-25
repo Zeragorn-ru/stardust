@@ -11,14 +11,15 @@ import type { ServerTelemetry } from "../types";
 import { LogTable, Metric, SectionCard } from "../ui/kit";
 import type { LogRow, MetricState } from "../ui/kit";
 import { formatDateTime, formatSize } from "../format";
-import { OnlineChart } from "../ui/OnlineChart";
+import { OnlineChart, MsptChart, MSPT_BAD, MSPT_WARN } from "../ui/OnlineChart";
 import { eventTypeMeta } from "../ui/eventTypes";
 import { useAsyncData } from "../ui/useAsyncData";
 import type { AsyncDataState } from "../ui/useAsyncData";
+import { McText } from "../ui/McText";
 
-// Пороги MSPT: 50 тиков/с = 20 мс на тик; 40 мс — уже просадка, 50 — шторм.
-const MSPT_OK = 40;
-const MSPT_WARN = 50;
+// Пороги MSPT (мс/тик): 50 тиков/с = 20 мс; 40 — просадка, 50 — шторм.
+// Значения берутся из OnlineChart.tsx, чтобы график и метрики совпадали.
+const MSPT_OK = MSPT_WARN;
 
 const WINDOW_HOURS = 24;
 const HOUR_MS = 3_600_000;
@@ -41,7 +42,7 @@ const fetchSettings = () => api.getSettings();
 
 function msptState(mspt: number): MetricState {
   if (mspt <= MSPT_OK) return "ok";
-  if (mspt <= MSPT_WARN) return "warn";
+  if (mspt <= MSPT_BAD) return "warn";
   return "bad";
 }
 
@@ -78,6 +79,16 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
   const samples = Array.isArray(rawSamples) ? rawSamples : [];
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
 
+  // Скользящие средние TPS/MSPT — как в мобильном обзоре: now / 5 мин / 10 мин.
+  const avg = (field: "tps" | "mspt", count: number) => {
+    const slice = samples.slice(-count);
+    return slice.length > 0 ? slice.reduce((sum, sample) => sum + sample[field], 0) / slice.length : null;
+  };
+  const tps5 = avg("tps", 20);
+  const tps10 = avg("tps", 40);
+  const mspt5 = avg("mspt", 20);
+  const mspt10 = avg("mspt", 40);
+
   return (
     <SectionCard
       title="Сервер"
@@ -97,13 +108,47 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
         <Metric
           value={latest ? latest.mspt.toFixed(1) : "—"}
           label="MSPT"
-          hint={`≤ ${MSPT_OK} ок · ≤ ${MSPT_WARN} warn`}
+          hint={`≤ ${MSPT_OK} ок · ≤ ${MSPT_BAD} warn`}
           state={latest ? msptState(latest.mspt) : "neutral"}
         />
       </div>
+      {(tps5 != null || mspt5 != null) && (
+        <div className="kit-perf-avg" role="group" aria-label="Скользящие средние производительности">
+          <div className="kit-perf-avg-col">
+            <span className="kit-perf-avg-label">TPS</span>
+            <span className="kit-perf-avg-values">
+              <span title="Сейчас">{latest ? latest.tps.toFixed(1) : "—"}</span>
+              <span title="Среднее за 5 минут">{tps5?.toFixed(1) ?? "—"}</span>
+              <span title="Среднее за 10 минут">{tps10?.toFixed(1) ?? "—"}</span>
+            </span>
+            <span className="kit-perf-avg-captions"><span>now</span><span>5 мин</span><span>10 мин</span></span>
+          </div>
+          <div className="kit-perf-avg-col">
+            <span className="kit-perf-avg-label">MSPT</span>
+            <span className="kit-perf-avg-values">
+              <span title="Сейчас">{latest ? latest.mspt.toFixed(1) : "—"}</span>
+              <span title="Среднее за 5 минут">{mspt5?.toFixed(1) ?? "—"}</span>
+              <span title="Среднее за 10 минут">{mspt10?.toFixed(1) ?? "—"}</span>
+            </span>
+            <span className="kit-perf-avg-captions"><span>now</span><span>5 мин</span><span>10 мин</span></span>
+          </div>
+        </div>
+      )}
+      {latest && latest.players.length > 0 && (
+        <div className="kit-online-players">
+          <span className="kit-online-players-label">Сейчас онлайн</span>
+          {/* Ники из телеметрии — контент игрока: эмодзи через McText. */}
+          <span className="kit-online-players-list">{latest.players.map((player) => <McText key={player} text={player} />)}</span>
+        </div>
+      )}
       <div>
         <h3 className="kit-card-title">Онлайн за 24 часа</h3>
         <OnlineChart samples={samples} hours={WINDOW_HOURS} />
+      </div>
+      <div>
+        <h3 className="kit-card-title">MSPT за 24 часа</h3>
+        <p className="kit-chart-subtitle">Пунктиры — пороги: {MSPT_WARN} мс (просадка) и {MSPT_BAD} мс (шторм).</p>
+        <MsptChart samples={samples} hours={WINDOW_HOURS} />
       </div>
     </SectionCard>
   );

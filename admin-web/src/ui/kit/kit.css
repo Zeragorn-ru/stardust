@@ -626,6 +626,72 @@
   gap: var(--space-6);
 }
 
+/* Скользящие средние TPS/MSPT (now / 5 мин / 10 мин): две колонки с
+   разделителем, значения моноширинные — цифры не пляшут при опросе. */
+.kit-perf-avg {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-5);
+}
+
+.kit-perf-avg-col {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.kit-perf-avg-col + .kit-perf-avg-col {
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--hairline);
+}
+
+.kit-perf-avg-label {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.kit-perf-avg-values {
+  display: flex;
+  gap: var(--space-4);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.kit-perf-avg-captions {
+  display: flex;
+  gap: var(--space-4);
+  color: var(--faint, var(--muted));
+  font-size: var(--fs-xs);
+}
+
+/* Подпись под MSPT-графиком про пороги. */
+.kit-chart-subtitle {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* Игроки онлайн: чипы с никами (эмодзи рендерит McText). */
+.kit-online-players {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.kit-online-players-label {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.kit-online-players-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
 .kit-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
