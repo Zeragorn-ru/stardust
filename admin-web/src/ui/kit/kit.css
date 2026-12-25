@@ -219,7 +219,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-5);
+  padding: var(--card-inset, var(--space-5));
   background: var(--kit-surface);
   border: 1px solid var(--kit-line);
   border-radius: var(--radius);
@@ -227,7 +227,8 @@
 
 .kit-card-head {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -246,9 +247,10 @@
 
 .kit-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  flex: none;
+  max-width: 100%;
 }
 
 .kit-card-link {
@@ -444,8 +446,7 @@
 .kit-events {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  max-width: 1320px;
+  gap: var(--space-4);
 }
 
 .kit-events-filters {
@@ -588,10 +589,15 @@
   border-top: 1px solid var(--kit-line);
 }
 
+/* Шапка и все разделы опираются на одну колонку, в том числе на широком экране. */
 .kit-shell-main {
+  --page-gutter: var(--space-6);
+  --card-inset: var(--space-5);
   flex: 1;
   min-width: 0;
-  padding: var(--space-6) var(--space-6) var(--space-8);
+  max-width: calc(1480px + 2 * var(--page-gutter));
+  margin-inline: auto;
+  padding: var(--page-gutter) var(--page-gutter) var(--space-8);
 }
 
 .kit-shell-title {
@@ -601,7 +607,7 @@
 }
 
 .kit-shell-subtitle {
-  margin: 0 0 var(--space-6);
+  margin: 0 0 var(--space-5);
   color: var(--kit-muted);
   font-size: var(--fs-md);
 }
@@ -611,8 +617,7 @@
 .kit-dashboard {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  max-width: 1320px;
+  gap: var(--space-4);
 }
 
 .kit-metric-row {
@@ -624,7 +629,7 @@
 .kit-two-col {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .kit-channels {
@@ -720,6 +725,13 @@
   margin-bottom: var(--space-4);
 }
 
+@media (max-width: 1200px) {
+  .kit-shell-main {
+    --page-gutter: var(--space-4);
+    --card-inset: var(--space-4);
+  }
+}
+
 @media (max-width: 980px) {
   .kit-two-col {
     grid-template-columns: minmax(0, 1fr);
@@ -769,7 +781,13 @@
   }
 
   .kit-shell-main {
-    padding: var(--space-4) var(--space-3);
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .kit-shell-main {
+    --page-gutter: var(--space-3);
   }
 }
 

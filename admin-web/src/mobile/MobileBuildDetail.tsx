@@ -23,7 +23,6 @@ import {
 import { CheckResults } from "../ui/CheckResults";
 import {
   IconCheck,
-  IconChevronRight,
   IconCopy,
   IconDownload,
   IconSync,
@@ -124,7 +123,6 @@ export function MobileBuildDetail({ buildId, onBack, onOpenBuild }: MobileBuildD
   if (loading)
     return (
       <div className="m-screen">
-        <MobileDetailHead onBack={onBack} title="Сборка" />
         <p className="muted pad">
           <span className="spinner" />
           Загрузка…
@@ -135,7 +133,6 @@ export function MobileBuildDetail({ buildId, onBack, onOpenBuild }: MobileBuildD
   if (!detail)
     return (
       <div className="m-screen">
-        <MobileDetailHead onBack={onBack} title="Сборка" />
         {loadError ? (
           <ErrorPanel title="Не удалось загрузить сборку" onRetry={() => void load()}>
             {loadError}
@@ -158,23 +155,20 @@ export function MobileBuildDetail({ buildId, onBack, onOpenBuild }: MobileBuildD
 
   return (
     <div className="m-screen">
-      <MobileDetailHead
-        onBack={onBack}
-        title={detail.name}
-        subtitle={`v${detail.version}`}
-      />
+      <header className="m-detail-head">
+        <div className="m-detail-titles">
+          <h1><McText text={detail.name} /></h1>
+          <span className="muted">v{detail.version}</span>
+        </div>
+        {detail.isActive && <ActiveBuildBadge />}
+      </header>
 
       <div className="m-detail-actions">
-        <div className="m-detail-primary-action">
-          {/* Активация — primary-кнопка (как было на mobile); бейдж — состояние. */}
-          {detail.isActive ? (
-            <ActiveBuildBadge />
-          ) : (
-            <button className="primary" onClick={() => void actions.activate()}>
-              Сделать активной
-            </button>
-          )}
-        </div>
+        {!detail.isActive && (
+          <button className="primary" onClick={() => void actions.activate()}>
+            Сделать активной
+          </button>
+        )}
         <div className="m-detail-secondary-actions">
           <button className="secondary" onClick={() => setEditing(true)}>
             Редактировать
@@ -302,9 +296,8 @@ export function MobileBuildDetail({ buildId, onBack, onOpenBuild }: MobileBuildD
       )}
 
       <div className="m-stats">
-        <Stat label="Загрузчик" value={detail.loaderKind} />
-        <Stat label="MC" value={detail.mcVersion} />
-        <Stat label="Загрузчик v" value={detail.loaderVersion || "—"} />
+        <Stat label="Загрузчик" value={[detail.loaderKind, detail.loaderVersion].filter(Boolean).join(" ")} />
+        <Stat label="Minecraft" value={detail.mcVersion} />
         <Stat label="Файлов" value={String(files.length)} />
         <Stat label="Размер" value={formatSize(totalSize)} />
       </div>
@@ -360,29 +353,6 @@ export function MobileBuildDetail({ buildId, onBack, onOpenBuild }: MobileBuildD
         />
       )}
     </div>
-  );
-}
-
-function MobileDetailHead({
-  onBack,
-  title,
-  subtitle,
-}: {
-  onBack: () => void;
-  title: string;
-  subtitle?: string;
-}) {
-  return (
-    <header className="m-head m-detail-head">
-      <button className="icon-only m-back" title="Назад" onClick={onBack}>
-        <IconChevronRight size={22} className="flip" />
-      </button>
-      <div className="m-detail-titles">
-        {/* Имя сборки задаёт админ и может содержать эмодзи — рисуем глифами. */}
-        <h1><McText text={title} /></h1>
-        {subtitle && <span className="muted">{subtitle}</span>}
-      </div>
-    </header>
   );
 }
 

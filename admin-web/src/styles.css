@@ -485,9 +485,25 @@ label {
     margin-bottom: var(--space-5);
 }
 
-/* .view-head h1 удалён: все заголовки шапок идут через page-head h1
-   (clamp-типографика redesign-блока), дублирующее правило 20px его
-   перекрывало. */
+/* В десктопной оболочке даже при широком окне часть ширины занимает меню. */
+.kit-shell-main :is(.view-head, .section-head) {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+}
+
+.kit-shell-main .view-head > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.kit-shell-main .view-head > p {
+    margin: 0;
+}
+
+.kit-shell-main .view-head > button {
+    flex: none;
+}
 
 .view-head p {
     margin: var(--space-1) 0 0;
@@ -497,7 +513,7 @@ label {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    padding: var(--space-5);
+    padding: var(--card-inset, var(--space-5));
     margin-bottom: var(--space-5);
     box-shadow: var(--shadow-sm);
 }
@@ -566,7 +582,7 @@ label {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-3);
 }
 
 .accounts-tools .search {
@@ -952,8 +968,8 @@ label {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    padding: var(--space-3) 0;
-    margin-bottom: var(--space-5);
+    padding: var(--space-2) 0;
+    margin-bottom: var(--space-4);
     /* Полностью непрозрачная подложка цвета фона: при залипании (sticky
        заработал только теперь, когда скроллится .content) контент не
        просвечивает, а лента не выглядит «чёрной плашкой» с blur. */
@@ -1118,12 +1134,11 @@ label {
 }
 
 .account-initial {
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex: none;
     display: inline-grid;
     place-items: center;
-    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--panel-2);
     color: var(--accent);
@@ -1320,9 +1335,14 @@ td.num {
 
 /* --- Dropzone & upload queue --- */
 .dropzone {
-    border: 2px dashed var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3) var(--space-4);
+    border: 1px dashed var(--border-strong);
     border-radius: var(--radius);
-    padding: var(--space-8);
+    padding: var(--space-4);
     text-align: center;
     color: var(--muted);
     cursor: pointer;
@@ -1338,29 +1358,56 @@ td.num {
     color: var(--text);
 }
 
-.dropzone p {
-    margin: var(--space-2) 0 0;
+.dropzone-hint,
+.dropzone-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
 }
 
-.dropzone .link {
-    color: var(--accent);
-    text-decoration: underline;
+.dropzone-actions {
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
-/* «загрузить папку» — кнопка (доступна с клавиатуры), но выглядит как
-   соседняя текстовая ссылка, а не серый чип от глобального button. */
-.dropzone button.link {
-    font-size: inherit;
-    padding: 0;
-    background: transparent;
-    border-color: transparent;
-    color: var(--accent);
+.dropzone-actions button {
+    flex: 1 1 auto;
+    line-height: 1.3;
+    white-space: normal;
 }
 
-.dropzone button.link:hover:not(:disabled) {
-    background: transparent;
-    border-color: transparent;
-    text-decoration: underline;
+.queue-batch {
+    margin-top: var(--space-3);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.queue-batch > summary {
+    padding: var(--space-3);
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.queue-batch[open] > summary {
+    color: var(--text);
+    border-bottom: 1px solid var(--hairline);
+}
+
+.queue-batch-body {
+    padding: var(--space-3);
+}
+
+.q-body,
+.queue-batch-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+}
+
+.fm-upload .field,
+.fm-upload .checkbox-row {
+    margin-bottom: 0;
 }
 
 .queue-summary {
@@ -1416,24 +1463,27 @@ td.num {
 
 .q-name {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
 }
 
 .q-name strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 .q-right {
     display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
 }
 
 .q-err {
+    overflow-wrap: anywhere;
     color: var(--danger);
     font-size: var(--fs-sm);
 }
@@ -1545,8 +1595,9 @@ td.num {
 
 .queue-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: var(--space-3);
+    gap: var(--space-2);
     margin-top: var(--space-4);
 }
 
@@ -1740,17 +1791,51 @@ td.num {
     color: var(--text);
 }
 
+/* Отступы дерева: глубина ограничена, чтобы текст не сжимался
+   на широких сборках с большой вложенностью. */
+.fm {
+    --fm-indent: 14px;
+    --fm-indent-limit: 72px;
+}
+
+/* Имя файла — просто текст с ellipsis, а не кнопка: обнуляем
+   унаследованные от button padding/рамку/фон/min-height, они съедали
+   ширину и делали каждую строку «громоздкой». */
+.fm-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    min-height: 0;
+    /* Глобальный button.center + line-height:1 центрировал текст имени
+       в 38px-строке; имя — просто текст от левого края. */
+    justify-content: flex-start;
+    text-align: left;
+    line-height: normal;
+    flex-shrink: 1;
+}
+
+.fm-name:hover {
+    color: var(--accent);
+}
+
 .fm-main {
     flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     background: transparent;
     border-color: transparent;
     border-radius: 0;
     text-align: left;
-    padding: var(--space-2) var(--space-1);
+    padding: var(--space-1) var(--space-1);
     color: var(--text);
 }
 
@@ -1792,6 +1877,20 @@ td.num {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex-shrink: 1;
+}
+
+/* В узких строках (ПК-медиа и мобильная сетка) имя вытесняет теги:
+   занимает всю доступную ширину, но может сжиматься. */
+.fm-file-headline .fm-name {
+    flex: 1 1 auto;
+    min-width: 60%;
+}
+
+/* Имя папки в дереве — на всю ширину колонки, теги рядом не мешают. */
+.fm-row.folder .fm-name {
+    flex: 1 1 auto;
+    min-width: 60%;
 }
 
 .fm-file-text {
@@ -2259,10 +2358,43 @@ td.num {
     font-size: var(--fs-lg);
 }
 
-.fm-upload-target {
-    font-weight: 400;
-    font-size: var(--fs-md);
-    font-family: var(--font-mono);
+.fm-upload .fm-target-picker {
+    margin: 0 0 var(--space-3);
+}
+
+.fm-upload .fm-target-btn {
+    max-width: 100%;
+    text-align: left;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--surface);
+    border-color: var(--border-strong);
+}
+
+.fm-upload .fm-target-btn svg {
+    flex: none;
+}
+
+.fm-upload .fm-target-panel {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+}
+
+.fm-upload .fm-target-row {
+    flex: none;
+    margin: 0;
+}
+
+.fm-upload .fm-target-row:has(:checked) {
+    background: var(--accent-tint);
+    color: var(--text);
+}
+
+.fm-upload .fm-target-path {
+    flex: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* --- Filter button & panel --- */
@@ -3122,13 +3254,15 @@ td.num {
         width: 100%;
     }
     /* Карточка-строка: те же hairline/surface, что в мобильном шелле
-       (.m-screen-reuse), — одна визуальная язык на оба превращения. */
+       (.m-screen-reuse), — одна визуальная язык на оба превращения.
+       Плотнее: margin-bottom к gap соседям не нужен, чипы/таблица
+       уже разделяются собственными отступами контейнера. */
     table tr {
         border: 1px solid var(--hairline);
         border-radius: var(--radius);
         background: var(--surface);
-        padding: var(--space-3);
-        margin-bottom: var(--space-3);
+        padding: var(--space-2) var(--space-3);
+        margin-bottom: var(--space-2);
     }
     table tr:last-child {
         margin-bottom: 0;
@@ -4306,13 +4440,13 @@ input[type="radio"] {
    ссылок на одни маршруты (hero-пилюли, CardAction «Открыть», квик-экшены)
    заменены двумя первыми — карточки-ссылки дублировали навигацию. */
 
+/* Статусные плитки настроек — однострочные статусы («Telegram —
+   подключён»), а не метрики: без распирающей фикс-высоты. */
 .metric-card {
-    min-height: 128px;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-5);
+    gap: var(--space-2);
+    padding: var(--space-4);
     border: 1px solid var(--hairline);
     border-radius: var(--radius-lg);
     background: var(--surface);
@@ -4713,7 +4847,24 @@ input[type="radio"] {
 }
 
 .cell-main {
-    min-height: 36px;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+/* Длинный ник + бейджи: ник сжимается с ellipsis, бейджи не распирают
+   колонку (раньше banReason в бейдже растягивал строку таблицы). */
+.cell-main > strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.cell-main > .tag {
+    flex: 0 0 auto;
 }
 
 .row-arrow {
@@ -4888,13 +5039,39 @@ input[type="radio"] {
     align-items: start;
 }
 
-.settings-card {
-    min-height: 100%;
+/* Базовые min-height (100% карточки, 54px шапки) убраны: они растягивали
+   короткие формы до высоты соседних карточек и снимались тут же —
+   теперь просто не задаются. */
+.settings-card-head {
+    grid-template-columns: auto minmax(0, 1fr);
 }
 
-.settings-card-head {
-    min-height: 54px;
-    grid-template-columns: auto minmax(0, 1fr);
+/* Не растягиваем короткие формы до высоты соседней карточки. Внутри
+   сетки поля и кнопки разделяет gap, а не сумма gap и внешних отступов. */
+.kit-shell-main .settings-grid:not(.settings-backups-grid) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: var(--space-4);
+}
+
+.kit-shell-main .settings-card {
+    min-width: 0;
+    padding: var(--card-inset);
+    overflow-wrap: anywhere;
+}
+
+.kit-shell-main .settings-card .sd-card-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+}
+
+.kit-shell-main .settings-card .sd-card-content > :is(.field, .modal-actions, p) {
+    margin-block: 0;
+}
+
+.kit-shell-main .settings-status-row .metric-card {
+    padding: var(--card-inset);
+    gap: var(--space-2);
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 1120px) {

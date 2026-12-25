@@ -401,16 +401,9 @@ export const FileUpload = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, existingSet]);
 
-  const target = targetDir
-    ? `.minecraft/${targetDir.replace(/\/+$/, "")}/`
-    : ".minecraft/";
-
   return (
     <div className="fm-upload" ref={rootRef}>
-      <h2>
-        Загрузка файлов
-        <span className="fm-upload-target muted"> → {target}</span>
-      </h2>
+      <h2>Загрузка файлов</h2>
 
       <TargetFolderPicker
         targetDir={targetDir}
@@ -421,15 +414,8 @@ export const FileUpload = forwardRef<
 
       <div
         className={`dropzone${dragging ? " over" : ""}`}
-        role="button"
-        tabIndex={0}
-        aria-label="Загрузить файлы: перетащите или выберите на диске"
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
+        role="group"
+        aria-label="Добавить в очередь"
         onDragOver={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -437,27 +423,21 @@ export const FileUpload = forwardRef<
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
+        onClick={(event) => {
+          if (event.target instanceof Element && !event.target.closest("button, input")) {
+            inputRef.current?.click();
+          }
+        }}
       >
-        <IconUpload size={28} />
-        <p>
-          Перетащите файлы сюда или <span className="link">выберите файлы</span>
-          {" • "}
-          {/* Настоящая кнопка (а не span с onClick): до неё можно добраться
-              с клавиатуры. Keydown не всплывает к дропзоне, иначе её
-              обработчик Enter/Space открыл бы диалог выбора файлов. */}
-          <button
-            type="button"
-            className="link"
-            onClick={(e) => {
-              e.stopPropagation();
-              dirInputRef.current?.click();
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            загрузить папку
+        <span className="dropzone-hint"><IconUpload size={18} /> Перетащите файлы сюда</span>
+        <div className="dropzone-actions">
+          <button type="button" onClick={() => inputRef.current?.click()}>
+            Выбрать файлы
           </button>
-        </p>
+          <button type="button" onClick={() => dirInputRef.current?.click()}>
+            Выбрать папку
+          </button>
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -732,7 +712,7 @@ function TargetFolderPicker({
         onClick={() => setOpen((v) => !v)}
       >
         <IconFolder size={15} className="folder" />
-        Папка назначения: <strong>{label}</strong>
+        <span>Папка: <strong>{label}</strong></span>
         <IconChevronRight size={14} className={`fm-target-chevron${open ? " open" : ""}`} />
       </button>
       {open && (
@@ -767,7 +747,8 @@ function TargetFolderPicker({
           <div className="fm-target-new">
             <input
               value={newDir}
-              placeholder="новая папка, напр. shaders"
+              aria-label="Путь новой папки"
+              placeholder="Новая папка"
               disabled={disabled}
               onChange={(e) => setNewDir(e.target.value)}
               onKeyDown={(e) => {

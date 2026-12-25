@@ -89,6 +89,15 @@ function pluralRu(n: number, one: string, few: string, many: string): string {
   return many;
 }
 
+function fileCount(n: number) {
+  return `${n} ${pluralRu(n, "файл", "файла", "файлов")}`;
+}
+
+// Сдвигаем строку целиком, не меняя внутренние поля у чекбокса.
+function treeIndent(depth: number) {
+  return { marginInlineStart: `min(${depth} * var(--fm-indent), var(--fm-indent-limit))` };
+}
+
 const KIND_FILTERS = ["mod", "config", "resource", "other"] as const;
 
 // Не создаём виртуализированный скролл-контейнер: строки имеют разную высоту
@@ -847,7 +856,7 @@ export function FileManager({
         <Fragment key={node.path}>
           <div
             className={`fm-row folder${dragOverDir === node.path ? " fm-drop-target" : ""}`}
-            style={{ paddingLeft: depth * 18 }}
+            style={treeIndent(depth)}
             // Строка папки — drop-цель: файлы, брошенные на неё, попадают
             // в эту папку (dirOverride в очереди загрузки).
             onDragEnter={(e) => {
@@ -893,18 +902,19 @@ export function FileManager({
           >
             {/* Чекбокс содержимого папки: выделяет/снимает всё поддерево,
                 дальше работают массовые операции BulkBar. */}
-            <input
-              type="checkbox"
-              className="fm-folder-check"
-              checked={folderSel !== "none"}
-              ref={(el) => {
-                if (el) el.indeterminate = folderSel === "some";
-              }}
-              onChange={(e) => selectFolder(node, e.target.checked)}
-              onClick={(e) => e.stopPropagation()}
-              aria-label={`Выделить содержимое папки ${node.name} (${node.fileCount})`}
-              title={`Выделить всё содержимое (${node.fileCount})`}
-            />
+            <label className="fm-check">
+              <input
+                type="checkbox"
+                checked={folderSel !== "none"}
+                ref={(el) => {
+                  if (el) el.indeterminate = folderSel === "some";
+                }}
+                onChange={(e) => selectFolder(node, e.target.checked)}
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Выделить содержимое папки ${node.name} (${node.fileCount})`}
+                title={`Выделить всё содержимое (${node.fileCount})`}
+              />
+            </label>
             <button
               type="button"
               className="fm-tree-toggle"
@@ -914,12 +924,12 @@ export function FileManager({
             >
               <IconChevronRight size={14} className={`fm-tree-chevron${isCollapsed ? "" : " open"}`} />
             </button>
-            <button className="fm-main" onClick={() => toggleFolder(node.path)}>
+            <button className="fm-main" title={node.path} aria-expanded={!isCollapsed} onClick={() => toggleFolder(node.path)}>
               <IconFolder size={17} className="fm-icon folder" />
               <span className="fm-folder-text">
                 <span className="fm-name">{node.name}</span>
                 <span className="fm-meta muted">
-                  {pluralRu(node.fileCount, "файл", "файла", "файлов")} · {formatSize(node.totalSize)}
+                  {fileCount(node.fileCount)} · {formatSize(node.totalSize)}
                   {folderSelected > 0 && ` · выбрано ${folderSelected}`}
                 </span>
               </span>
@@ -960,7 +970,7 @@ export function FileManager({
                       {
                         label:
                           archivingFolder === node.path
-                            ? `Готовлю архив… (${pluralRu(node.fileCount, "файл", "файла", "файлов")})`
+                            ? `Готовлю архив… (${fileCount(node.fileCount)})`
                             : `Скачать папку (${node.fileCount})`,
                         icon: <IconDownload size={15} />,
                         disabled: archivingFolder !== null,
@@ -985,7 +995,7 @@ export function FileManager({
             <>
               {renderNodes(node.children, depth + 1)}
               {node.files.map((f) => (
-                <div key={f.id} style={{ paddingLeft: depth * 18 }}>
+                <div key={f.id} style={treeIndent(depth + 1)}>
                   <FileRow
                     file={f}
                     selected={selected.has(f.id)}
@@ -2104,8 +2114,21 @@ const FileRow = memo(function FileRow({
         <IconFile size={15} className="fm-icon file" />
         <div className="fm-file-text">
           <div className="fm-file-headline">
-            <span className="fm-name">{baseName(file.path)}</span>
+            <button type="button" className="fm-name" title={file.path} onClick={onEditProps}>
+              {baseName(file.path)}
+            </button>
             <span className="fm-size num">{formatSize(file.sizeBytes)}</span>
+            {/* Overflow-контрол живёт в строке заголовка: на мобилке
+                раскрывает полосу действий под именем, на десктопе скрыт. */}
+            <button
+              type="button"
+              className="mobile-more"
+              aria-label={`Действия для ${baseName(file.path)}`}
+              aria-expanded={actionsOpen}
+              onClick={() => setActionsOpen((open) => !open)}
+            >
+              <span aria-hidden="true">•••</span>
+            </button>
           </div>
           <div className="fm-file-subline">
             <span className={`tag kind-${file.kind}`}>{kindLabel(file.kind)}</span>
@@ -2163,7 +2186,7 @@ const FileRow = memo(function FileRow({
           )}
         </div>
       </div>
-      <div className="fm-actions" aria-label={`Действия для ${baseName(file.path)}`}>
+      <div className={`fm-actions${actionsOpen ? " open" : ""}`} aria-label={`Действия для ${baseName(file.path)}`}>
         <button
           className={`icon-only${editable ? "" : " fm-action--disabled"}`}
           aria-label={editable ? "Редактировать текст" : "Нельзя редактировать текстовые файлы"}
@@ -2188,15 +2211,7 @@ const FileRow = memo(function FileRow({
         >
           <IconMove size={15} />
         </button>
-        <button
-          className="mobile-more"
-          type="button"
-          aria-expanded={actionsOpen}
-          onClick={() => setActionsOpen((open) => !open)}
-        >
-          Ещё
-        </button>
-        <span className={`fm-actions-secondary${actionsOpen ? " open" : ""}`}>
+        <span className="fm-actions-secondary">
           {/* Одна кнопка копирования с меню (путь/SHA-1/ссылка) вместо трёх
               неразличимых иконок: смысл действия виден в пунктах меню. */}
           <button

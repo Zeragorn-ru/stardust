@@ -29,7 +29,7 @@
 
 .m-content {
     flex: 1;
-    padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .m-telemetry-summary {
@@ -228,13 +228,13 @@
     position: sticky;
     top: 0;
     z-index: 35;
-    min-height: 72px;
+    min-height: calc(72px + env(safe-area-inset-top, 0px));
     height: auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
-    padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-3);
+    padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--space-3) var(--space-3);
     border-bottom: 1px solid var(--hairline);
     background: rgba(3, 4, 6, 0.78);
     backdrop-filter: blur(18px);
@@ -337,7 +337,7 @@
 }
 
 .m-shell-link {
-    height: 34px;
+    min-height: var(--touch-h);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -509,31 +509,14 @@
 
 /* --- Экран и его шапка --- */
 .m-screen {
-    padding: var(--space-4) var(--space-3) var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-6);
 }
 
-/* Экран с плавающей кнопкой: запас снизу, чтобы FAB не перекрывал
-   последнюю карточку. */
+/* Safe area уже учтена в .m-content. Под FAB оставляем его высоту
+   и по одному отступу до карточки и до нижнего края. */
 .m-screen.m-screen--fab {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-}
-
-.m-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin-bottom: var(--space-4);
-}
-
-.m-head h1 {
-    font-size: var(--fs-hero);
-    letter-spacing: -0.055em;
-    margin: 0;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    --fab-size: 52px;
+    padding-bottom: calc(var(--fab-size) + 2 * var(--space-4));
 }
 
 .m-eyebrow {
@@ -752,8 +735,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: 92px;
-    padding: var(--space-4);
+    min-height: calc(var(--touch-h) + 2 * var(--space-3));
+    padding: var(--space-3);
     background: var(--surface);
     border: 1px solid var(--hairline);
     border-radius: var(--radius-lg);
@@ -779,18 +762,25 @@
 .m-card-title {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
 }
 
-.m-card-title strong {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.m-card-title strong,
+.m-card .meta {
+    overflow-wrap: anywhere;
 }
 
 .m-card .meta {
+    line-height: 1.4;
     font-size: var(--fs-sm);
+}
+
+.m-card-actions button.icon-only {
+    min-width: var(--touch-h);
+    min-height: var(--touch-h);
+    padding: var(--space-2);
 }
 
 .m-card-actions {
@@ -808,11 +798,11 @@
 /* --- Плавающая кнопка создания --- */
 .m-fab {
     position: fixed;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    right: var(--space-4);
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
     z-index: 35;
-    width: 52px;
-    height: 52px;
+    width: var(--fab-size);
+    height: var(--fab-size);
     padding: 0;
     border-radius: var(--radius-pill);
     background: var(--grad-brand);
@@ -899,22 +889,45 @@
     padding-inline: var(--space-3);
 }
 
+/* Статистика деталей сборки — плотный список «лейбл — значение» в одной
+   панели вместо четырёх карточек 2×2 высотой 82px. */
 .m-stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2);
+    grid-template-columns: 1fr;
+    gap: 0;
     margin-bottom: var(--space-4);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    overflow: hidden;
 }
 
 .m-stats .stat {
-    min-height: 82px;
-    padding: var(--space-3);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    border: 1px solid var(--hairline);
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    min-height: 0;
+    border-radius: 0;
+    border: 0;
+    background: none;
+}
+
+.m-stats .stat + .stat {
+    border-top: 1px solid var(--hairline);
+}
+
+.m-stats .stat-label {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    flex: 0 0 auto;
 }
 
 .m-stats .stat-value {
+    font-size: var(--fs-md);
+    color: var(--text);
+    font-weight: 650;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1057,12 +1070,11 @@
 }
 
 .m-screen-reuse .settings-sections {
-    gap: var(--space-6);
+    gap: var(--space-5);
 }
 
 .m-screen-reuse .metric-card {
-    min-height: 104px;
-    padding: var(--space-4);
+    padding: var(--space-3);
 }
 
 .m-screen-reuse .metric-card strong {
@@ -1162,15 +1174,23 @@
     display: none;
 }
 
-/* Кнопка копирования UUID внутри карточки: на десктопе 24px, для пальца
-   растягиваем до touch-размера, текст UUID обрезаем. */
+/* Кнопка копирования UUID: визуально компактная (32px), зона касания
+   добирается прозрачным псевдоэлементом — карточка аккаунта не растёт
+   на высоту full-touch квадрата. */
 .m-screen-reuse .copy-inline {
-    width: var(--touch-h);
-    height: var(--touch-h);
-    min-height: var(--touch-h);
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
     justify-content: center;
     padding: 0;
     flex-shrink: 0;
+    position: relative;
+}
+
+.m-screen-reuse .copy-inline::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
 }
 
 .m-screen-reuse td[data-label]::before {
@@ -1237,8 +1257,7 @@
 .m-screen-reuse button.danger,
 .m-screen-reuse button.primary,
 .m-screen .view-head button,
-.m-screen .external-mod-row .danger,
-.m-screen .dropzone .link {
+.m-screen .external-mod-row .danger {
     min-height: var(--touch-h);
 }
 
@@ -1249,9 +1268,10 @@
 }
 
 /* Хлебные крошки и кнопка «фильтр» файлового менеджера — текстовые цели
-   высотой 38px; на телефоне растягиваем до 44px, не меняя оформление. */
+   высотой 38px; на телефоне растягиваем до 44px, не меняя оформление.
+   Кнопка «Фильтры» в тулбаре файлов остаётся компактной (38px) — там она
+   в одном ряду с поиском, а не самостоятельная строка. */
 .m-screen .crumb,
-.m-screen .fm-filter-btn,
 .m-screen .fm-main {
     min-height: var(--touch-h);
 }
@@ -1496,24 +1516,43 @@
     justify-content: center;
 }
 
-/* Тулбар файлового менеджера на мобильном — колонка, как остальные
-   полноширинные блоки (правило восстановлено после чистки мёртвого
-   .files-toolbar, с которым он делил селектор). */
+/* Тулбар файлового менеджера на мобильном — одна компактная раскладка:
+   счётчики строкой, ниже поиск + «Создать» + «Фильтры» в ряд. */
 .m-screen .fm-toolbar {
-    align-items: stretch;
-    flex-direction: column;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
 }
 
+/* Счётчики — своей строкой, инструменты и поиск делят вторую. */
+.m-screen .fm-toolbar .fm-counters {
+    flex: 0 0 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.m-screen .fm-toolbar .search {
+    flex: 1 1 180px;
+    min-width: 150px;
+    width: auto;
+}
+
+.m-screen .fm-filter-btn {
+    width: auto;
+    justify-content: center;
+}
+
+/* Тулбар файлов на мобайле — обычный блок в потоке: липкая шапка экрана
+   уже есть, а sticky-тулбар высотой в пол-экрана съедал список. Плотнее:
+   меньше отступы, второстепенные кнопки не растягиваются на 44px. */
 .m-screen .fm-toolbar--mobile-sticky {
-    position: sticky;
-    top: calc(72px + env(safe-area-inset-top, 0px));
-    z-index: 18;
-    /* Отрицательные поля растягивали тулбар на 20px шире .fm и давали
-       горизонтальный сдвиг в деталях сборки. */
-    margin: 0 0 var(--space-3);
+    position: static;
+    margin: 0 0 var(--space-2);
     min-width: 0;
     max-width: 100%;
-    padding: var(--space-3);
+    padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--hairline);
     background: var(--glass-sticky);
     backdrop-filter: blur(18px) saturate(1.1);
@@ -1547,23 +1586,35 @@
     text-align: left;
 }
 
-.m-screen .fm-toolbar .search,
-/* Поиск и сегмент-фильтры в тулбаре файлов — во всю ширину экрана. */
-.m-screen .fm-toolbar .search,
-.m-screen .fm-toolbar .seg {
-    width: 100%;
-}
-
-.m-screen .fm-filter-btn {
-    width: 100%;
-    justify-content: center;
-}
+/* Поиск и кнопка «Фильтры» делят ряд со «Создать» (раскладка выше). */
 
 /* Тулбар файлов: кнопки (Создать, Найти моды, manifest, поиск) на 38–41px.
    Дотягиваем до 44px — это основные действия экрана. */
 .m-screen .fm-toolbar button,
 .m-screen .fm-toolbar .link {
     min-height: var(--touch-h);
+}
+
+/* На телефоне вторичные инструменты тулбара (manifest, сортировка,
+   «Найти моды», профили, быстрые чипы) только распухают экран: всё
+   нужное доступно через «Фильтры» и меню строки. Прячем их, а
+   «Создать» и «Фильтры» остаются основными действиями.
+   Кнопка профилей — icon-only без собственного класса, берём по aria. */
+.m-screen .fm-toolbar .fm-modsearch-btn,
+.m-screen .fm-toolbar .fm-manifest-btn,
+.m-screen .fm-toolbar .fm-sort,
+.m-screen .fm-quick-filters {
+    display: none;
+}
+
+.m-screen .fm-toolbar button[aria-label="Профили модов (пресеты для лаунчера)"] {
+    display: none;
+}
+
+/* Оставшиеся кнопки тулбара — компактной высоты, как чипы. */
+.m-screen .fm-toolbar .fm-newmenu > button,
+.m-screen .fm-toolbar .fm-filter-btn {
+    min-height: 38px;
 }
 
 .m-screen .fm-filter-panel {
@@ -1937,12 +1988,36 @@
     min-width: 0;
 }
 
+/* Полоса действий — скрыта по умолчанию, раскрывается «•••» из строки
+   заголовка (кнопка переехала в .fm-file-headline, FileManager.tsx).
+   Так обычная строка файла занимает один этаж, а не два. */
 .m-screen .fm-row.file .fm-actions {
     grid-column: 2;
+    display: none;
     width: 100%;
     overflow-x: auto;
     padding: 3px 0 2px;
     scrollbar-width: none;
+}
+
+.m-screen .fm-row.file .fm-actions.open {
+    display: flex;
+}
+
+.m-screen .fm-row.file .fm-actions::-webkit-scrollbar {
+    display: none;
+}
+
+.m-screen .fm-row.file .fm-actions .icon-only,
+.m-screen .fm-row.file .fm-actions a.icon-only {
+    flex: 0 0 44px;
+}
+
+/* «•••» больше не отдельная grid-ячейка: кнопка переехала внутрь
+   .fm-actions (FileManager.tsx), здесь только выравнивание. */
+.m-screen .fm-row.file .fm-actions .mobile-more {
+    margin-left: auto;
+    order: -1;
 }
 
 .m-screen .fm-row.file .fm-actions::-webkit-scrollbar {
@@ -1967,13 +2042,15 @@
         padding: 2px 0;
     }
 
-    .m-screen .fm-row.file .mobile-more {
+    /* «•••» в строке заголовка файла: компактный триггер вместо
+        всегда видимой полосы действий. */
+    .m-screen .fm-row.file .fm-file-headline .mobile-more {
         display: inline-flex;
         flex: 0 0 auto;
         align-items: center;
         justify-content: center;
-        min-height: 36px;
-        padding: 0 var(--space-3);
+        min-height: 32px;
+        padding: 0 var(--space-2);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-sm);
         color: var(--muted);
@@ -2042,43 +2119,39 @@
     min-width: 0;
 }
 
-/* Дропзона: цель на всю ширину, содержимое — по центру. */
+/* На телефоне вместо инструкции про перетаскивание — две равные кнопки. */
 .m-screen .fm-upload .dropzone {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    min-height: 108px;
-    padding: var(--space-5) var(--space-4);
-    border-radius: var(--radius-lg);
-    font-size: var(--fs-md);
+    padding: 0;
+    border: 0;
+    background: none;
 }
 
-.m-screen .fm-upload .dropzone svg {
-    width: 22px;
-    height: 22px;
+.m-screen .fm-upload .dropzone-hint {
+    display: none;
 }
 
-.m-screen .fm-upload .dropzone p {
-    margin: 0;
+.m-screen .fm-upload .dropzone-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    width: 100%;
 }
 
-/* «выбрать файлы» / «загрузить папку» — единственные мелкие цели внутри
-   дропзоны: вертикальные поля расширяют зону тапа. */
-.m-screen .fm-upload .dropzone .link {
-    display: inline-block;
-    padding: var(--space-2) 2px;
+.m-screen .fm-upload .dropzone-actions button,
+.m-screen .fm-upload .fm-target-btn,
+.m-screen .fm-upload .fm-target-row,
+.m-screen .fm-upload .fm-target-new button {
+    min-height: var(--touch-h);
+    padding: var(--space-2);
 }
 
-.m-screen .fm-upload .dropzone:active {
-    border-color: var(--accent);
-    background: var(--accent-tint);
+.m-screen .fm-upload .fm-target-btn {
+    width: 100%;
+    justify-content: flex-start;
 }
 
-/* Глубокий путь рядом с заголовком не должен распирать панель. */
-.m-screen .fm-upload .fm-upload-target {
-    overflow-wrap: anywhere;
+.m-screen .fm-upload .fm-target-chevron {
+    margin-left: auto;
 }
 
 .m-screen .fm-upload .q-item {
@@ -2139,19 +2212,6 @@
     margin-top: var(--space-2);
 }
 
-/* Тело строки и «применить ко всем»: поля друг под другом. Вертикальный
-   ритм задает gap контейнера, margin у .field сброшен, чтобы не задваивался. */
-.m-screen .fm-upload .q-body,
-.m-screen .fm-upload .queue-batch-body {
-    display: grid;
-    gap: var(--space-3);
-}
-
-.m-screen .fm-upload .q-body .field,
-.m-screen .fm-upload .queue-batch-body .field {
-    margin-bottom: 0;
-}
-
 .m-screen .fm-upload .row {
     flex-direction: column;
     gap: var(--space-3);
@@ -2184,31 +2244,10 @@
     font-size: var(--fs-md);
 }
 
-/* «Применить ко всем»: на десктопе блок не стилизован вовсе (родной
-   <details>); на мобильном — карточка в ритме очереди. */
-.m-screen .fm-upload .queue-batch {
-    margin-top: var(--space-3);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius);
-    background: var(--surface);
-}
-
 .m-screen .fm-upload .queue-batch > summary {
     min-height: var(--touch-h);
-    padding: var(--space-3);
-    color: var(--muted);
     font-size: var(--fs-md);
     font-weight: 750;
-    cursor: pointer;
-}
-
-.m-screen .fm-upload .queue-batch[open] > summary {
-    color: var(--text);
-    border-bottom: 1px solid var(--hairline);
-}
-
-.m-screen .fm-upload .queue-batch-body {
-    padding: var(--space-3);
 }
 
 /* Итоговые действия: кнопки переносятся по две в ряд, длинные подписи
