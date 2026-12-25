@@ -65,7 +65,14 @@ export function redirectIfWrongView(current: View): boolean {
   return true;
 }
 
-// Ссылка для ручного переключения: пишем выбор и ведём на корень интерфейса.
-export function switchViewHref(target: View): string {
-  return target === "mobile" ? "/m/?view=mobile" : "/?view=desktop";
+// У мобильных редакторов нет отдельного URL — возвращаемся в их раздел.
+export function switchViewHref(target: View, tab: import("../ui/navConfig").NavTab, buildId?: number | null): string {
+  const build = tab === "builds" && buildId && Number.isSafeInteger(buildId) && buildId > 0 ? buildId : null;
+  if (target === "mobile") {
+    const params = new URLSearchParams({ view: target, tab });
+    if (build) params.set("build", String(build));
+    return `/m/?${params}`;
+  }
+  const section = tab === "overview" ? "dashboard" : tab === "logs" ? "events" : tab;
+  return `/${section}${build ? `/${build}` : ""}?view=desktop`;
 }

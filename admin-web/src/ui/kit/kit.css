@@ -499,6 +499,29 @@
   font-size: var(--fs-lg);
 }
 
+.kit-menu-toggle {
+  display: none;
+}
+
+.kit-menu {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.kit-user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.kit-user button {
+  flex: none;
+  margin-left: auto;
+}
+
 .kit-nav {
   display: flex;
   flex-direction: column;
@@ -529,18 +552,30 @@
 }
 
 .kit-nav-item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(0, 220, 130, 0.45);
+  outline: 2px solid var(--star);
+  outline-offset: 1px;
 }
 
 .kit-nav-group {
+  display: block;
   margin: var(--space-3) var(--space-2) var(--space-1);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  font-weight: 600;
   color: var(--kit-muted);
 }
 
-.kit-nav-group:first-child {
-  margin-top: 0;
+/* Старые разделы уже выводят собственный заголовок и описание. */
+.kit-shell-main:has(.page-head h1) > :is(.kit-shell-title, .kit-shell-subtitle) {
+  display: none;
+}
+
+.kit-shell-main .page-head h1 {
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+}
+
+.kit-shell-main .page-head:has(h1) .eyebrow {
+  display: none;
 }
 
 /* Футер сайдбара отделён линией — как в шаблоне Nuxt Dashboard. */
@@ -698,6 +733,43 @@
     position: static;
     width: auto;
     height: auto;
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--kit-line);
+  }
+
+  .kit-menu-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    margin-left: auto;
+  }
+
+  .kit-menu-toggle[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+
+  .kit-menu:not(.open) {
+    display: none;
+  }
+
+  .kit-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    align-items: start;
+  }
+
+  .kit-nav > a {
+    grid-column: 1 / -1;
+  }
+
+  .kit-nav-item {
+    min-height: 44px;
+  }
+
+  .kit-shell-main {
+    padding: var(--space-4) var(--space-3);
   }
 }
 

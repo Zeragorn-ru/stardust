@@ -223,11 +223,12 @@ export function AccountsView() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const uuidQuery = normalizeUuid(q);
     const list = accounts.filter((account) => {
       const uuid = normalizeUuid(account.uuid);
       const stats = accountStats[uuid];
       const matchesQuery = q
-        ? account.username.toLowerCase().includes(q) || uuid.includes(q) || account.uuid.toLowerCase().includes(q)
+        ? account.username.toLowerCase().includes(q) || (uuidQuery !== "" && uuid.includes(uuidQuery))
         : true;
       const matchesRole = roleFilter === "all" || (roleFilter === "admin" ? account.isAdmin : !account.isAdmin);
       const matchesStatus = statusFilter === "all" || (statusFilter === "banned" ? account.banned : !account.banned);
@@ -246,7 +247,6 @@ export function AccountsView() {
         const timeB = statsB?.lastJoinedAt ? new Date(statsB.lastJoinedAt).getTime() : 0;
         if (timeA !== timeB) return timeB - timeA;
       }
-      if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1;
       return a.username.localeCompare(b.username);
     });
   }, [accounts, accountStats, activityFilter, query, roleFilter, sortBy, statusFilter, telegramFilter]);
@@ -292,36 +292,31 @@ export function AccountsView() {
 
   return (
     <div className="view accounts-view">
-      <header className="view-head page-head">
-        <div>
-          <span className="eyebrow">Игроки</span>
-          <h1>Аккаунты</h1>
-          <p className="muted">
-            {accounts.length} всего · {adminCount} админ(ов) · {bannedCount} в бане
-          </p>
+      <header className="accounts-tools">
+        <div className="search">
+          <IconSearch />
+          <input
+            type="search"
+            aria-label="Поиск по нику или UUID"
+            placeholder="Поиск по нику или UUID"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
-        <div className="head-actions">
-          <Button variant="secondary" onClick={syncStats} disabled={syncing}>
-            <IconSync size={14} className={syncing ? "spin" : ""} />
-            {syncing ? "Синхронизация..." : "Синхр. статистики"}
-          </Button>
-          <div className="search">
-            <IconSearch />
-            <input
-              placeholder="Поиск по нику или UUID"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-        </div>
+        <Button variant="secondary" onClick={syncStats} disabled={syncing}>
+          <IconSync size={14} className={syncing ? "spin" : ""} />
+          {syncing ? "Синхронизация…" : "Синхронизировать статистику"}
+        </Button>
       </header>
 
-      <div className="ops-grid accounts-metrics">
-        <div className="metric-card metric-card--blue"><span>Всего</span><strong>{accounts.length}</strong><small>зарегистрированных игроков</small></div>
-        <div className="metric-card metric-card--green"><span>Админы</span><strong>{adminCount}</strong><small>расширенный доступ</small></div>
-        <div className="metric-card metric-card--yellow"><span>Telegram</span><strong>{accounts.filter((a) => a.telegramLinked).length}</strong><small>аккаунтов привязано</small></div>
-        <div className="metric-card metric-card--red"><span>Баны</span><strong>{bannedCount}</strong><small>ограниченный доступ</small></div>
-      </div>
+      {!loading && !listError && (
+        <div className="accounts-summary">
+          <span role="status">Показано <strong>{filtered.length} из {accounts.length}</strong></span>
+          <span>Админы <strong>{adminCount}</strong></span>
+          <span>С Telegram <strong>{accounts.filter((a) => a.telegramLinked).length}</strong></span>
+          <span>В бане <strong>{bannedCount}</strong></span>
+        </div>
+      )}
 
       {/* Активные фильтры всегда видимы над таблицей (план 3.3): раньше
           сохранённое в localStorage состояние было спрятано за свёрнутой
@@ -365,15 +360,9 @@ export function AccountsView() {
             <button type="button" className="fm-chip-x" aria-label="Сбросить сортировку" onClick={resetSort}>×</button>
           </span>
         )}
-        {filtersActive && (
-          <button className="fm-chip fm-chip-reset" type="button" onClick={resetFilters}>
-            Сбросить все
-          </button>
-        )}
       </div>
 
       <div className="panel panel-flat accounts-filter-panel">
-        <div className="filter-summary"><strong>{filtered.length}</strong><span>показано из {accounts.length}</span></div>
         <Select
           label="Роль"
           value={roleFilter}

@@ -83,6 +83,11 @@ function Shell() {
 
   const activeItem = NAV.find((item) => item.tab === activeTab) ?? NAV[0];
   const activeGroup = selectedBuildId ? null : activeItem.group;
+  const title = selectedBuildId ? "Детали сборки" : activeItem.label;
+
+  useEffect(() => {
+    document.title = `${title} — StarDust`;
+  }, [title]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -173,7 +178,7 @@ function Shell() {
         </button>
         <div className="m-shell-title">
           <span>{activeGroup ?? "Платформа"}</span>
-          <strong>{selectedBuildId ? "Детали сборки" : activeItem.label}</strong>
+          <strong>{title}</strong>
         </div>
         <div className="m-shell-actions">
           {/* Кнопка «назад» из деталей сборки — прямо в липкой шапке: раньше
@@ -189,7 +194,7 @@ function Shell() {
               <IconArrowLeft size={20} />
             </button>
           )}
-          <a className="m-shell-link" href={switchViewHref("desktop")}>ПК-версия</a>
+          <a className="m-shell-link" href={switchViewHref("desktop", activeTab, selectedBuildId)}>ПК-версия</a>
         </div>
       </header>
 
@@ -220,6 +225,7 @@ function Shell() {
                   key={item.tab}
                   className={`m-drawer-item${activeTab === item.tab ? " active" : ""}`}
                   type="button"
+                  aria-current={activeTab === item.tab ? "page" : undefined}
                   onClick={() => openTab(item.tab)}
                 >
                   {item.icon(18)}
@@ -231,7 +237,7 @@ function Shell() {
         </nav>
         <div className="m-drawer-foot">
           {username && <McText className="m-drawer-user" text={username} />}
-          <a className="m-drawer-item" href={switchViewHref("desktop")}>ПК-версия</a>
+          <a className="m-drawer-item" href={switchViewHref("desktop", activeTab, selectedBuildId)}>ПК-версия</a>
           <button className="m-drawer-item" type="button" onClick={logout}>
             <IconLogout size={18} />
             <span>Выйти</span>

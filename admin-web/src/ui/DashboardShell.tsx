@@ -14,11 +14,12 @@
 // (включая подмаршруты редакторов через subrouteTitle).
 
 import { NavLink, useLocation } from "react-router-dom";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { switchViewHref } from "../app/viewMode";
 import { AuthProvider, useAuth } from "../app/useAuth";
 import { Login } from "../Login";
 import { NAV, NAV_GROUPS, navItem, subrouteTitle } from "./navConfig";
-import { IconChart, IconLogout, IconTerminal } from "./icons";
+import { IconChart, IconChevronRight, IconLogout, IconSmartphone, IconTerminal } from "./icons";
 import { McText } from "./McText";
 
 export function DashboardShell({ children }: { children: ReactNode }) {
@@ -52,15 +53,35 @@ function Shell({ children }: { children: ReactNode }) {
   const { username, logout } = useAuth();
   const location = useLocation();
   const meta = shellHeading(location.pathname);
+  const [, section, id] = location.pathname.split("/");
+  const mobileTab = section === "events" ? "logs" : navItem(section).tab;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    document.title = `${meta.title} — StarDust`;
+  }, [location.key, meta.title]);
 
   return (
     <div className="kit-shell">
       <div className="kit-shell-body">
-        <aside className="kit-sidebar">
+        <aside className="kit-sidebar" onKeyDown={(event) => {
+          if (menuOpen && event.key === "Escape") {
+            setMenuOpen(false);
+            menuButton.current?.focus();
+          }
+        }}>
           <div className="kit-brand">
             <img src="/stardust-logo.svg?v=palette-lunar" alt="" />
             <strong>StarDust</strong>
+            <button type="button" className="kit-menu-toggle" ref={menuButton}
+              aria-expanded={menuOpen} aria-controls="desktop-menu"
+              onClick={() => setMenuOpen(!menuOpen)}>
+              Меню <IconChevronRight size={16} />
+            </button>
           </div>
+          <div id="desktop-menu" className={`kit-menu${menuOpen ? " open" : ""}`}>
           <nav className="kit-nav" aria-label="Навигация админки">
             <NavLink to="/dashboard" className={({ isActive }) => `kit-nav-item${isActive ? " active" : ""}`}>
               <IconChart size={16} /> Дашборд
@@ -85,15 +106,16 @@ function Shell({ children }: { children: ReactNode }) {
             })}
           </nav>
           <div className="kit-sidebar-foot">
-            {username && (
-              <div className="kit-nav-item" title={username}>
-                <McText text={Array.from(username)[0]?.toUpperCase() ?? ""} />
-                <McText text={username} />
-              </div>
-            )}
-            <button type="button" className="kit-nav-item" onClick={logout}>
-              <IconLogout size={16} /> Выйти
-            </button>
+            <a className="kit-nav-item" href={switchViewHref("mobile", mobileTab, Number(id))}>
+              <IconSmartphone size={16} /> Мобильная версия
+            </a>
+            <div className="kit-user">
+              {username && <McText text={username} />}
+              <button type="button" className="kit-nav-item" onClick={logout}>
+                <IconLogout size={16} /> Выйти
+              </button>
+            </div>
+          </div>
           </div>
         </aside>
         <main className="kit-shell-main">

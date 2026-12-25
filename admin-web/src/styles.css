@@ -542,7 +542,7 @@ label {
 
 .accounts-filter-panel {
     display: grid;
-    grid-template-columns: minmax(150px, 0.8fr) repeat(5, minmax(130px, 1fr)) auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.65fr) auto;
     gap: var(--space-3);
     align-items: end;
 }
@@ -560,22 +560,53 @@ label {
     font-weight: 700;
 }
 
-.filter-summary {
-    display: grid;
-    gap: 2px;
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-elev);
+.accounts-tools,
+.accounts-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
 }
 
-.filter-summary strong {
-    font-size: var(--fs-xl);
+.accounts-tools .search {
+    flex: 1 1 260px;
+    min-width: 0;
 }
 
-.filter-summary span {
+.accounts-tools input,
+.accounts-filter-panel .kit-select,
+.accounts-filter-panel select {
+    min-width: 0;
+    width: 100%;
+}
+
+.accounts-summary {
     color: var(--muted);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-md);
+    gap: var(--space-2) var(--space-5);
+    font-variant-numeric: tabular-nums;
+}
+
+.accounts-summary strong {
+    color: var(--text);
+    margin-left: var(--space-1);
+}
+
+.accounts-chips:empty {
+    display: none;
+}
+
+.accounts-chips .fm-chip {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 1200px) {
+    .accounts-filter-panel {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
 .account-stats-warning {
@@ -3031,12 +3062,6 @@ td.num {
         min-width: 0;
         flex: 1;
     }
-    .accounts-filter-panel {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .filter-summary {
-        grid-column: 1 / -1;
-    }
 }
 
 /* Телефоны: таблица аккаунтов превращается в карточки, тап-таргеты крупнее,
@@ -3062,11 +3087,17 @@ td.num {
     .view-head .search {
         flex-basis: 100%;
     }
-    /* Панель фильтров всегда видимой сделал план 3.3 (чипы .fm-chips
-       над таблицей + открытая панель): свёрнутый режим с кнопкой-тумблером
-       удалён вместе с accounts-filter-toggle. */
-    .accounts-filter-panel {
-        grid-template-columns: 1fr;
+    .accounts-filter-panel,
+    .accounts-summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .accounts-tools > * {
+        width: 100%;
+        min-height: 44px;
+    }
+    .accounts-tools input {
+        font-size: 16px;
     }
     .accounts-filter-panel button {
         justify-content: center;
