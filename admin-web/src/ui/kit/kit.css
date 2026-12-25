@@ -664,13 +664,6 @@
   font-size: var(--fs-xs);
 }
 
-/* Подпись под MSPT-графиком про пороги. */
-.kit-chart-subtitle {
-  margin: 0 0 var(--space-2);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-
 /* Игроки онлайн: чипы с никами (эмодзи рендерит McText). */
 .kit-online-players {
   display: flex;

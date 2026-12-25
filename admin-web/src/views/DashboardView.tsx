@@ -11,15 +11,11 @@ import type { ServerTelemetry } from "../types";
 import { LogTable, Metric, SectionCard } from "../ui/kit";
 import type { LogRow, MetricState } from "../ui/kit";
 import { formatDateTime, formatSize } from "../format";
-import { OnlineChart, MsptChart, MSPT_BAD, MSPT_WARN } from "../ui/OnlineChart";
+import { OnlineChart, MSPT_BAD, MSPT_WARN } from "../ui/OnlineChart";
 import { eventTypeMeta } from "../ui/eventTypes";
 import { useAsyncData } from "../ui/useAsyncData";
 import type { AsyncDataState } from "../ui/useAsyncData";
 import { McText } from "../ui/McText";
-
-// Пороги MSPT (мс/тик): 50 тиков/с = 20 мс; 40 — просадка, 50 — шторм.
-// Значения берутся из OnlineChart.tsx, чтобы график и метрики совпадали.
-const MSPT_OK = MSPT_WARN;
 
 const WINDOW_HOURS = 24;
 const HOUR_MS = 3_600_000;
@@ -41,7 +37,7 @@ const fetchBackup = () => api.getBackupStatus();
 const fetchSettings = () => api.getSettings();
 
 function msptState(mspt: number): MetricState {
-  if (mspt <= MSPT_OK) return "ok";
+  if (mspt <= MSPT_WARN) return "ok";
   if (mspt <= MSPT_BAD) return "warn";
   return "bad";
 }
@@ -108,7 +104,7 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
         <Metric
           value={latest ? latest.mspt.toFixed(1) : "—"}
           label="MSPT"
-          hint={`≤ ${MSPT_OK} ок · ≤ ${MSPT_BAD} warn`}
+          hint={`≤ ${MSPT_WARN} мс — норма · ≤ ${MSPT_BAD} мс — предупреждение`}
           state={latest ? msptState(latest.mspt) : "neutral"}
         />
       </div>
@@ -142,13 +138,8 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
         </div>
       )}
       <div>
-        <h3 className="kit-card-title">Онлайн за 24 часа</h3>
+        <h3 className="kit-card-title">Онлайн и MSPT за 24 часа</h3>
         <OnlineChart samples={samples} hours={WINDOW_HOURS} />
-      </div>
-      <div>
-        <h3 className="kit-card-title">MSPT за 24 часа</h3>
-        <p className="kit-chart-subtitle">Пунктиры — пороги: {MSPT_WARN} мс (просадка) и {MSPT_BAD} мс (шторм).</p>
-        <MsptChart samples={samples} hours={WINDOW_HOURS} />
       </div>
     </SectionCard>
   );

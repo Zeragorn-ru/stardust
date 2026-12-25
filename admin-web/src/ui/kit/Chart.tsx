@@ -2,34 +2,31 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import "./chart.css";
 
-export interface ChartPoint {
+export interface ChartSample {
   t: number;
-  v: number;
+  values: Partial<Record<string, number>>;
+}
+
+export interface ChartSeries {
+  key: string;
+  label: string;
+  /** Положительное значение, соответствующее 100% на общей шкале. */
+  reference: number;
+  tone: "primary" | "blue";
+  formatValue: (v: number) => string;
+  smooth?: boolean;
 }
 
 export interface ChartProps {
-  points: ChartPoint[];
+  series: ChartSeries[];
+  /** Замеры в порядке возрастания времени, без повторов. */
+  samples: ChartSample[];
   start: number;
   end: number;
   maxGapMs: number;
   height?: number;
   ariaLabel: string;
-  /**
-   * Единица измерения серии (шапка над графиком и текст readout).
-   * По умолчанию — «Игроков» (онлайн). Для MSPT/TPS передают своё.
-   */
-  unit?: string;
-  /**
-   * Форматтер значения в readout и таблице замеров. По умолчанию
-   * целое число (онлайн); для дробных метрик передают .toFixed(1).
-   */
-  formatValue?: (v: number) => string;
-  /**
-   * Пороги [warn, bad]: левее warn зона нормы (подкраска сетки не нужна),
-   * между warn и bad — warn, выше — bad. Рисует горизонтальные пунктиры
-   * на уровнях порогов с подписями справа.
-   */
-  thresholds?: [number, number];
+  thresholds?: { value: number; level: "warn" | "bad"; label: string }[];
 }
 
 const HOUR_MS = 3_600_000;
@@ -40,35 +37,56 @@ const fullTime = new Intl.DateTimeFormat("ru-RU", {
   day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 });
 
-function lowerBound(points: ChartPoint[], time: number) {
+function lowerBound(samples: ChartSample[], time: number) {
   let left = 0;
-  let right = points.length;
+  let right = samples.length;
   while (left < right) {
     const mid = (left + right) >>> 1;
-    if (points[mid].t < time) left = mid + 1;
+    if (samples[mid].t < time) left = mid + 1;
     else right = mid;
   }
   return left;
 }
 
-function pointAt(points: ChartPoint[], time: number, maxGapMs: number) {
-  const next = lowerBound(points, time);
-  const a = points[next - 1];
-  const b = points[next];
+function sampleAt(samples: ChartSample[], time: number, maxGapMs: number) {
+  const next = lowerBound(samples, time);
+  const a = samples[next - 1];
+  const b = samples[next];
   const distanceA = a ? time - a.t : Infinity;
   const distanceB = b ? b.t - time : Infinity;
-  const distance = Math.min(distanceA, distanceB);
   // Не привязываем курсор через пустой интервал к замеру на другом его конце.
-  return distance <= maxGapMs / 2 ? (distanceA < distanceB ? a : b) : undefined;
+  return Math.min(distanceA, distanceB) <= maxGapMs / 2 ? (distanceA < distanceB ? a : b) : undefined;
 }
 
 function axisStep(peak: number) {
   const target = peak / 4;
-  const scale = 10 ** Math.max(0, Math.floor(Math.log10(target || 1)));
-  return ([1, 2, 5, 10].find((step) => step * scale >= target) ?? 10) * scale;
+  const scale = 10 ** Math.floor(Math.log10(target));
+  return ([1, 2, 2.5, 5, 10].find((step) => step * scale >= target) ?? 10) * scale;
 }
 
-export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, unit = "Игроков", formatValue = String, thresholds }: ChartProps) {
+type PlotPoint = { t: number; x: number; y: number };
+
+function linePath(points: PlotPoint[], smooth?: boolean) {
+  const xy = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
+  if (!smooth) return `M${points.map(({ x, y }) => xy(x, y)).join("L")}`;
+
+  const slopes = points.slice(1).map((b, i) => (b.y - points[i].y) / (b.x - points[i].x));
+  const tangent = (i: number) => {
+    const a = slopes[i - 1] ?? slopes[i];
+    const b = slopes[i] ?? a;
+    // Сглаживание не добавляет пиков между реальными замерами.
+    return a * b > 0 ? Math.sign(a) * Math.min(Math.abs(a), Math.abs(b)) : 0;
+  };
+  return `M${xy(points[0].x, points[0].y)}` + points.slice(1).map((b, i) => {
+    const a = points[i];
+    const dx = (b.x - a.x) / 3;
+    return `C${xy(a.x + dx, a.y + dx * tangent(i))} ${xy(b.x - dx, b.y - dx * tangent(i + 1))} ${xy(b.x, b.y)}`;
+  }).join("");
+}
+
+const percent = (v: number, reference: number) => (v / reference) * 100;
+
+export function Chart({ samples, series, start, end, maxGapMs, height = 204, ariaLabel, thresholds }: ChartProps) {
   const plotRef = useRef<HTMLDivElement>(null);
   const touch = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
   const hintId = useId();
@@ -76,11 +94,15 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
   const [chosen, setChosen] = useState<number | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
 
-  const latest = points[points.length - 1];
-  const hasPoints = points.length > 0;
+  const latest = samples[samples.length - 1];
+  const hasSamples = samples.length > 0;
   const time = preview ?? (chosen !== null && chosen >= start && chosen <= end ? chosen : latest?.t);
-  const point = time === undefined ? undefined : pointAt(points, time, maxGapMs);
-  const selectedTime = point?.t ?? time;
+  const sample = time === undefined ? undefined : sampleAt(samples, time, maxGapMs);
+  const selectedTime = sample?.t ?? time;
+  const values = series.map(({ key, label, formatValue }) => {
+    const value = sample?.values[key];
+    return value === undefined ? `${label}: нет замера` : `${label}: ${formatValue(value)}`;
+  });
 
   useEffect(() => {
     const element = plotRef.current;
@@ -88,19 +110,27 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hasPoints]);
+  }, [hasSamples]);
 
   const geometry = useMemo(() => {
-    if (width <= 0 || !latest) return null;
-    const peak = points.reduce((max, { v }) => Math.max(max, v), 0);
+    if (width <= 0 || !hasSamples) return null;
+    let peak = 100;
+    for (const { values } of samples) {
+      for (const { key, reference } of series) {
+        peak = Math.max(peak, percent(values[key] ?? 0, reference));
+      }
+    }
+    for (const { value } of thresholds ?? []) peak = Math.max(peak, value);
     const step = axisStep(peak);
     const top = 16;
     const bottom = height - 43;
-    const intervals = Math.max(1, Math.ceil(peak / step));
-    const left = Math.max(28, String(step * intervals).length * 9 + 9);
+    const intervals = Math.ceil(peak / step);
+    const ceiling = step * intervals;
+    const left = String(ceiling).length * 9 + 21;
     const right = width - 12;
+    if (right <= left) return null;
     const x = (t: number) => left + ((t - start) / (end - start)) * (right - left);
-    const y = (v: number) => bottom - (v / (step * intervals)) * (bottom - top);
+    const y = (v: number) => bottom - (v / ceiling) * (bottom - top);
     const yTicks = Array.from({ length: intervals + 1 }, (_, i) => i * step);
 
     const xTicks: number[] = [];
@@ -111,23 +141,26 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
       if (x(t) >= 26 && x(t) <= width - 26) xTicks.push(t);
     }
 
-    const segments: ChartPoint[][] = [];
-    let segment: ChartPoint[] = [];
-    for (const point of points) {
-      const previous = segment[segment.length - 1];
-      if (previous && point.t - previous.t > maxGapMs) {
-        segments.push(segment);
-        segment = [];
+    const lines = series.map(({ key, reference, tone, smooth }) => {
+      const segments: PlotPoint[][] = [];
+      let segment: PlotPoint[] = [];
+      for (const { t, values } of samples) {
+        const value = values[key];
+        const previous = segment[segment.length - 1];
+        if (previous && (value === undefined || t - previous.t > maxGapMs)) {
+          segments.push(segment);
+          segment = [];
+        }
+        if (value !== undefined) segment.push({ t, x: x(t), y: y(percent(value, reference)) });
       }
-      segment.push(point);
-    }
-    if (segment.length > 0) segments.push(segment);
-    const lines = segments.map((segment) => ({
-      first: segment[0],
-      coordinates: segment.length === 1 ? null : segment.map(({ t, v }) => `${x(t).toFixed(2)},${y(v).toFixed(2)}`).join(" "),
-    }));
+      if (segment.length > 0) segments.push(segment);
+      return { key, tone, segments: segments.map((points) => ({
+        first: points[0],
+        path: points.length > 1 ? linePath(points, smooth) : null,
+      })) };
+    });
     return { x, y, top, bottom, left, right, xTicks, yTicks, lines };
-  }, [end, height, maxGapMs, latest, points, start, width]);
+  }, [end, height, maxGapMs, hasSamples, samples, series, start, thresholds, width]);
 
   function pointerTime(event: PointerEvent<HTMLDivElement>) {
     if (!geometry) return null;
@@ -153,13 +186,13 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (selectedTime === undefined) return;
-    const index = lowerBound(points, selectedTime);
+    const index = lowerBound(samples, selectedTime);
     let next: number;
     switch (event.key) {
       case "ArrowLeft": case "ArrowDown": next = index - 1; break;
-      case "ArrowRight": case "ArrowUp": next = index + (point ? 1 : 0); break;
+      case "ArrowRight": case "ArrowUp": next = index + (sample ? 1 : 0); break;
       case "Home": next = 0; break;
-      case "End": next = points.length - 1; break;
+      case "End": next = samples.length - 1; break;
       case "Escape":
         setPreview(null);
         setChosen(null);
@@ -168,7 +201,7 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
     }
     event.preventDefault();
     setPreview(null);
-    setChosen(points[Math.max(0, Math.min(points.length - 1, next))].t);
+    setChosen(samples[Math.max(0, Math.min(samples.length - 1, next))].t);
   }
 
   if (!latest) return <p className="kit-chart-empty">Нет замеров за этот период.</p>;
@@ -176,7 +209,14 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
   const readoutTime = selectedTime ?? latest.t;
   return (
     <div className="kit-chart">
-      <span className="kit-chart-unit">{unit}</span>
+      <ul className="kit-chart-legend" aria-label="Легенда графика">
+        {series.map(({ key, label, reference, tone, formatValue }) => (
+          <li key={key} className={`kit-chart-series--${tone}`}>
+            <span className="kit-chart-swatch" aria-hidden="true" />
+            <span>{label} <span className="kit-chart-reference">(100% = {formatValue(reference)})</span></span>
+          </li>
+        ))}
+      </ul>
       <div
         ref={plotRef}
         className="kit-chart-plot"
@@ -188,7 +228,7 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
         aria-valuemin={0}
         aria-valuemax={Math.ceil((end - start) / 1000)}
         aria-valuenow={Math.round((readoutTime - start) / 1000)}
-        aria-valuetext={`${fullTime.format(readoutTime)}, ${point ? `${unit.toLowerCase()}: ${formatValue(point.v)}` : "нет замера"}`}
+        aria-valuetext={[fullTime.format(readoutTime), ...values].join("; ")}
         onKeyDown={onKeyDown}
         onPointerMove={onPointerMove}
         onPointerLeave={() => setPreview(null)}
@@ -212,20 +252,13 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
               {geometry.yTicks.map((v) => (
                 <g key={v}>
                   <line x1={geometry.left} x2={geometry.right} y1={geometry.y(v)} y2={geometry.y(v)} />
-                  <text x={geometry.left - 7} y={geometry.y(v)} dy=".35em" textAnchor="end">{v}</text>
+                  <text x={geometry.left - 7} y={geometry.y(v)} dy=".35em" textAnchor="end">{v}%</text>
                 </g>
               ))}
-              {thresholds?.map((limit, i) => {
-                // Порог виден, только если попадает в вертикальный диапазон шкалы.
-                const y = geometry.y(limit);
-                if (y < geometry.top || y > geometry.bottom) return null;
-                return (
-                  <g key={limit} className={`kit-chart-threshold${i === 1 ? " kit-chart-threshold--bad" : ""}`}>
-                    <line x1={geometry.left} x2={geometry.right} y1={y} y2={y} />
-                    <text x={geometry.right - 4} y={y} dy="-3px" textAnchor="end">{formatValue(limit)}</text>
-                  </g>
-                );
-              })}
+              {thresholds?.map(({ value, level }) => (
+                <line key={value} className={`kit-chart-threshold kit-chart-threshold--${level}`}
+                  x1={geometry.left} x2={geometry.right} y1={geometry.y(value)} y2={geometry.y(value)} />
+              ))}
               {geometry.xTicks.map((t, i) => {
                 const date = tickDate.format(t);
                 return (
@@ -239,31 +272,46 @@ export function Chart({ points, start, end, maxGapMs, height = 204, ariaLabel, u
                 );
               })}
             </g>
-            {geometry.lines.map(({ first, coordinates }) => coordinates === null ? (
-              <circle className="kit-chart-dot" key={first.t} data-time={first.t} cx={geometry.x(first.t)} cy={geometry.y(first.v)} r={4} />
-            ) : <polyline className="kit-chart-line" key={first.t} points={coordinates} />)}
+            {geometry.lines.map(({ key, tone, segments }) => (
+              <g key={key} className={`kit-chart-series--${tone}`}>
+                {segments.map(({ first, path }) => path === null ? (
+                  <circle className="kit-chart-dot" key={first.t} data-time={first.t} cx={first.x} cy={first.y} r={4} />
+                ) : <path className="kit-chart-line" key={first.t} d={path} />)}
+              </g>
+            ))}
             <line className="kit-chart-crosshair" x1={geometry.x(readoutTime)} x2={geometry.x(readoutTime)} y1={geometry.top} y2={geometry.bottom} />
-            {point && <circle className="kit-chart-marker" cx={geometry.x(point.t)} cy={geometry.y(point.v)} r={5} />}
+            {sample && series.map(({ key, reference, tone }) => {
+              const value = sample.values[key];
+              return value === undefined ? null : (
+                <circle key={key} className={`kit-chart-marker kit-chart-series--${tone}`}
+                  cx={geometry.x(sample.t)} cy={geometry.y(percent(value, reference))} r={5} />
+              );
+            })}
           </svg>
         )}
       </div>
       <div className="kit-chart-readout">
-        <strong>{point ? `${unit}: ${formatValue(point.v)}` : "Нет замера"}</strong>
+        <div className="kit-chart-values">
+          {sample ? values.map((value, i) => <strong key={series[i].key}>{value}</strong>) : <strong>Нет замера</strong>}
+        </div>
         <time dateTime={new Date(readoutTime).toISOString()}>{fullTime.format(readoutTime)}</time>
       </div>
+      {thresholds && thresholds.length > 0 && (
+        <p className="kit-chart-hint">Пунктиры: {thresholds.map(({ label }) => label).join(" · ")}.</p>
+      )}
       <p className="kit-chart-hint" id={hintId}>Коснитесь графика или используйте стрелки. Разрыв линии означает, что замеров нет.</p>
-      <ChartTable points={points} unit={unit} formatValue={formatValue} ariaLabel={ariaLabel} />
+      <ChartTable samples={samples} series={series} ariaLabel={ariaLabel} />
     </div>
   );
 }
 
-function ChartTable({ points, unit, formatValue, ariaLabel }: { points: ChartPoint[]; unit: string; formatValue: (v: number) => string; ariaLabel: string }) {
+function ChartTable({ samples, series, ariaLabel }: Pick<ChartProps, "samples" | "series" | "ariaLabel">) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
-  const pageCount = Math.ceil(points.length / TABLE_PAGE_SIZE);
+  const pageCount = Math.ceil(samples.length / TABLE_PAGE_SIZE);
   const currentPage = Math.min(page, pageCount - 1);
-  const end = points.length - currentPage * TABLE_PAGE_SIZE;
-  const rows = open ? points.slice(Math.max(0, end - TABLE_PAGE_SIZE), end).reverse() : [];
+  const end = samples.length - currentPage * TABLE_PAGE_SIZE;
+  const rows = open ? samples.slice(Math.max(0, end - TABLE_PAGE_SIZE), end).reverse() : [];
   return (
     <details className="kit-chart-table" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Таблица замеров</summary>
@@ -275,9 +323,18 @@ function ChartTable({ points, unit, formatValue, ariaLabel }: { points: ChartPoi
             <button type="button" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}>Старее</button>
           </div>}
           <table aria-label={ariaLabel}>
-            <thead><tr><th scope="col">Время замера</th><th scope="col">{unit}</th></tr></thead>
-            <tbody>{rows.map(({ t, v }) => (
-              <tr key={t}><td><time dateTime={new Date(t).toISOString()}>{fullTime.format(t)}</time></td><td>{formatValue(v)}</td></tr>
+            <thead><tr>
+              <th scope="col">Время замера</th>
+              {series.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}
+            </tr></thead>
+            <tbody>{rows.map(({ t, values }) => (
+              <tr key={t}>
+                <td><time dateTime={new Date(t).toISOString()}>{fullTime.format(t)}</time></td>
+                {series.map(({ key, formatValue }) => {
+                  const value = values[key];
+                  return <td key={key}>{value === undefined ? "—" : formatValue(value)}</td>;
+                })}
+              </tr>
             ))}</tbody>
           </table>
         </>

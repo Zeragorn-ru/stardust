@@ -14,7 +14,7 @@ export type { SelectProps, SelectOption } from "./Select";
 export { Metric } from "./Metric";
 export type { MetricProps, MetricState } from "./Metric";
 export { Chart } from "./Chart";
-export type { ChartProps, ChartPoint } from "./Chart";
+export type { ChartProps, ChartSample, ChartSeries } from "./Chart";
 export { LogTable } from "./LogTable";
 export type { LogTableProps, LogRow, LogRowState } from "./LogTable";
 export { SectionCard } from "./SectionCard";

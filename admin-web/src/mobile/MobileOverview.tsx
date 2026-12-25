@@ -204,7 +204,7 @@ export function MobileOverview({ onOpenTab, onOpenBuild }: MobileOverviewProps) 
           {telemetry && (
             <section className="m-section-card m-telemetry-chart">
               <div className="m-section-head">
-                <h2>Онлайн за 3 часа</h2>
+                <h2>Онлайн и MSPT за 3 часа</h2>
               </div>
               <OnlineChart samples={telemetry.samples} hours={3} />
             </section>

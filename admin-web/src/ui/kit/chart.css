@@ -6,12 +6,47 @@
   font-variant-numeric: tabular-nums;
 }
 
-.kit-chart-unit,
+.kit-chart-legend,
 .kit-chart-hint,
 .kit-chart-empty {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.kit-chart-legend,
+.kit-chart-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.kit-chart-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 4px;
+}
+
+.kit-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.kit-chart-reference {
+  color: var(--muted);
+}
+
+.kit-chart-series--blue {
+  --chart-series: #1e69c5;
+}
+
+.kit-chart-swatch {
+  display: inline-block;
+  flex: 0 0 16px;
+  border-top: 2px solid var(--chart-series);
+  border-radius: 2px;
 }
 
 .kit-chart-plot {
@@ -59,26 +94,17 @@
   pointer-events: none;
 }
 
-/* Пороговые уровни (MSPT 40/50): пунктир warn-цвета, bad — danger.
-   Подпись значения — мелким справа над линией. */
-.kit-chart-threshold line {
-  stroke: var(--kit-warn);
-  stroke-dasharray: 5 5;
+.kit-chart-grid .kit-chart-threshold {
+  stroke-dasharray: 4 5;
   opacity: 0.75;
 }
 
-.kit-chart-threshold--bad line {
+.kit-chart-grid .kit-chart-threshold--warn {
+  stroke: var(--kit-warn);
+}
+
+.kit-chart-grid .kit-chart-threshold--bad {
   stroke: var(--kit-bad);
-}
-
-.kit-chart-threshold text {
-  fill: var(--kit-warn);
-  font: 700 11px system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-
-.kit-chart-threshold--bad text {
-  fill: var(--kit-bad);
 }
 
 .kit-chart-marker {
@@ -127,22 +153,36 @@
   cursor: pointer;
 }
 
+/* Глобальные мобильные стили превращают таблицы в карточки.
+   Здесь оставляем колонки, чтобы онлайн и MSPT читались по заголовкам. */
 .kit-chart-table table {
+  display: table;
   width: 100%;
   border-collapse: collapse;
 }
 
+.kit-chart-table thead { display: table-header-group; }
+.kit-chart-table tbody { display: table-row-group; }
+.kit-chart-table tr {
+  display: table-row;
+  border: 0;
+  background: transparent;
+}
+
 .kit-chart-table th,
 .kit-chart-table td {
+  display: table-cell;
+  width: auto;
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
   text-align: left;
 }
 
-.kit-chart-table th:last-child,
-.kit-chart-table td:last-child {
-  padding-inline-start: 12px;
+.kit-chart-table th + th,
+.kit-chart-table td + td {
+  padding-inline-start: 8px;
   text-align: right;
+  white-space: nowrap;
 }
 
 .kit-chart-pages {
@@ -179,11 +219,14 @@
 }
 
 @media (forced-colors: active) {
-  .kit-chart {
+  .kit-chart,
+  .kit-chart-series--blue {
     --chart-series: CanvasText;
     --chart-cursor: Highlight;
   }
 
+  .kit-chart-series--blue .kit-chart-line { stroke-dasharray: 6 3; }
+  .kit-chart-series--blue .kit-chart-swatch { border-top-style: dashed; }
   .kit-chart-grid line { stroke: GrayText; }
   .kit-chart-grid text { fill: CanvasText; }
   .kit-chart-marker { stroke: Canvas; fill: Highlight; }
