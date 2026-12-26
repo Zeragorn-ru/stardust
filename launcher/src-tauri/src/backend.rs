@@ -904,6 +904,31 @@ pub async fn record_session(
     }
 }
 
+/// POST `/api/client-telemetry`. Отчёт клиентской телеметрии одного
+/// запуска (метрики мода + окружение лаунчера). Ошибку вернём строкой —
+/// очереди телеметрии не нужно различать retryable/permanent: и то и
+/// другое доедет при следующем входе.
+pub async fn send_client_telemetry(
+    client: &reqwest::Client,
+    token: &str,
+    report: &protocol::ClientTelemetryReport,
+) -> Result<(), String> {
+    let resp = client
+        .post(format!("{}/api/client-telemetry", base_url()))
+        .bearer_auth(token)
+        .json(report)
+        .send()
+        .await
+        .map_err(network_error)?;
+    if resp.status().is_success() {
+        return Ok(());
+    }
+    match resp.json::<ErrorBody>().await {
+        Ok(body) => Err(body.error),
+        Err(_) => Err("Не удалось отправить телеметрию".to_string()),
+    }
+}
+
 // Поля — snake_case, как ждёт auth-server (ReportCrashRequest без rename_all).
 // Deserialize нужен очереди неотправленных отчётов: лежащий на диске запрос
 // переживает перезапуск лаунчера и отправляется после входа.

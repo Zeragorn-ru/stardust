@@ -344,7 +344,7 @@ fn remove_token_file(app: &AppHandle) {
 /// 30 дней), файловое хранилище не зависит от них.
 ///
 /// Токен текущей сессии: только файл `session-token.json` (0600).
-fn load_session_token(app: &AppHandle, profile_id: &str) -> Option<String> {
+pub(crate) fn load_session_token(app: &AppHandle, profile_id: &str) -> Option<String> {
     let file = read_token_file_entry(app)?;
     // Проверяем владельца: токен в файле мог остаться от другого
     // аккаунта (автологин под другим профилем), а очередь сессий
@@ -838,6 +838,8 @@ fn persist_session(
     // Тот же вход — повод дослать отчёты о крашах, которые не ушли в прошлый
     // раз (например, сессию отозвали сменой пароля прямо во время игры).
     drain_pending_crashes_spawn(app);
+    // И клиентскую телеметрию прошлых сессий.
+    crate::client_telemetry::drain_pending_spawn(app);
     Ok(())
 }
 
@@ -3462,6 +3464,33 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                 save_pending_session(&data_dir2, &profile_id, duration, &launched_at_str);
             }
         }
+
+        // Клиентская телеметрия: мод мог успеть записать свой файл (и даже
+        // при краше в конце сессии CLIENT_STOPPING обычно отрабатывает).
+        // Ошибки чтения/сборки молча пропускаем — телеметрия не должна
+        // шуметь в логах обычного игрока.
+        if let Some(report) = crate::client_telemetry::build_report(
+            &game_dir,
+            launched_wall,
+            &app_handle,
+            launched_manifest.as_ref(),
+            &data_dir2,
+            memory_mb,
+        ) {
+            match backend::send_client_telemetry(&http, &token, &report).await {
+                Ok(()) => {}
+                Err(e) => {
+                    tracing::warn!("[telemetry] не удалось отправить отчёт: {e}, в очередь");
+                    let _ = crate::client_telemetry::save_pending(
+                        &data_dir2,
+                        &profile_id,
+                        report,
+                    );
+                }
+            }
+        }
+        // Доедаем отчёты прошлых сессий, дождавшиеся входа.
+        crate::client_telemetry::drain_pending(&http, &app_handle, &data_dir2).await;
     });
 
     Ok(())

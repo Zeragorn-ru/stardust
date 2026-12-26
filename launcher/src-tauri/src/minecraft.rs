@@ -23,7 +23,7 @@ use protocol::PlayerProfile;
 
 use crate::progress::{DownloadScope, Progress, Stage};
 
-const DEFAULT_VERSION: &str = "1.21.1";
+pub(crate) const DEFAULT_VERSION: &str = "1.21.1";
 const NEOFORGE_METADATA_URL: &str =
     "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
 /// Fabric Loader ставится статичными файлами: profile JSON с meta.fabricmc.net

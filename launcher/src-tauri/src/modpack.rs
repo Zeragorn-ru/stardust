@@ -675,6 +675,16 @@ pub fn cached_manifest_sha(data_dir: &Path) -> Option<String> {
     Some(format!("{:x}", hasher.finalize()))
 }
 
+/// Выбранный профиль модов для клиентской телеметрии (публичная обёртка
+/// над приватным resolve_selected_profile: чтение без перезаписи файла).
+pub fn resolve_selected_profile_public(
+    manifest: &protocol::Manifest,
+    data_dir: &Path,
+) -> Option<String> {
+    let (_, selected_profile_file) = crate::paths::modpack_settings(data_dir, manifest);
+    resolve_selected_profile(manifest, &selected_profile_file)
+}
+
 /// Включает/выключает опциональный мод. Сохраняет выбор и, если файл уже
 /// скачан, мгновенно переименовывает его (± `.dis`) без обращения к серверу.
 /// Если файл ещё не установлен, выбор применится при ближайшей синхронизации.
