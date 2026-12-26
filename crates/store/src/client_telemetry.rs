@@ -7,7 +7,6 @@
 //! (железо, FPS, шейдеры), настройки графики остаются свободным JSONB —
 //! их состав меняется между версиями Minecraft.
 
-use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use crate::{normalize_uuid, Store, StoreError};
@@ -94,21 +93,23 @@ impl Store {
         Ok(())
     }
 
-    /// Список отчётов (свежие сверху) — для админки. Джойнит username
-    /// по текущему нику аккаунта.
-    pub async fn list_client_telemetry(
+    /// Отчёты одного игрока (свежие сверху) — для карточки игрока в админке.
+    pub async fn list_client_telemetry_for_account(
         &self,
+        account_uuid: &str,
         limit: i64,
     ) -> Result<Vec<ClientTelemetryEntry>, StoreError> {
-        let limit = limit.min(MAX_LIST_ROWS);
+        let limit = limit.clamp(1, MAX_LIST_ROWS);
         let rows = sqlx::query(
             "SELECT t.id, t.recorded_at, a.username, t.launcher_version, t.manifest_sha,
                     t.selected_profile, t.player_choices, t.duration_seconds,
                     t.hardware, t.fps, t.video_settings, t.shaders
              FROM client_telemetry_samples t
              LEFT JOIN accounts a ON a.uuid = t.account_uuid
-             ORDER BY t.recorded_at DESC LIMIT $1",
+             WHERE t.account_uuid = $1
+             ORDER BY t.recorded_at DESC LIMIT $2",
         )
+        .bind(normalize_uuid(account_uuid))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -157,54 +158,4 @@ fn entry_from_row(
             .flatten()
             .and_then(|v| serde_json::from_value(v).ok()),
     })
-}
-
-/// RFC3339-форматтер для будущих агрегатов (средний FPS и т. п.).
-#[allow(dead_code)]
-fn format_rfc3339(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
-}
-
-/// Агрегат по свежим отчётам: средний FPS, средняя прорисовка, число
-/// отчётов и активных игроков. Основание для карточек витрины админки.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientTelemetryAggregate {
-    pub reports_count: i64,
-    pub distinct_players: i64,
-    pub avg_fps: Option<f64>,
-    pub avg_render_distance: Option<f64>,
-}
-
-impl Store {
-    /// Средние значения по JSONB-секциям: FPS из `fps.avgFps`, прорисовка
-    /// из `videoSettings.renderDistance`. Отчёты без метрик не искажают
-    /// средние (участвуют только с ненулевым значением).
-    pub async fn client_telemetry_aggregate(
-        &self,
-        since: OffsetDateTime,
-    ) -> Result<ClientTelemetryAggregate, StoreError> {
-        // COUNT всегда возвращает строку — Option-обёртка не нужна.
-        let (reports_count, distinct_players, avg_fps, avg_render_distance): (
-            i64,
-            i64,
-            Option<f64>,
-            Option<f64>,
-        ) = sqlx::query_as(
-            "SELECT COUNT(*)::bigint,
-                    COUNT(DISTINCT account_uuid)::bigint,
-                    AVG((fps->>'avgFps')::double precision) FILTER (WHERE (fps->>'avgFps') IS NOT NULL AND (fps->>'avgFps')::double precision > 0),
-                    AVG((video_settings->>'renderDistance')::double precision) FILTER (WHERE (video_settings->>'renderDistance') IS NOT NULL)
-             FROM client_telemetry_samples WHERE recorded_at >= $1",
-        )
-        .bind(since)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(ClientTelemetryAggregate {
-            reports_count,
-            distinct_players,
-            avg_fps,
-            avg_render_distance,
-        })
-    }
 }
