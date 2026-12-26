@@ -495,19 +495,6 @@ export interface ClientShaderTelemetry {
   installedPacks?: string[];
 }
 
-/** Агрегат по свежим отчётам (store::client_telemetry_aggregate). */
-export interface ClientTelemetryAggregate {
-  reportsCount: number;
-  distinctPlayers: number;
-  avgFps?: number;
-  avgRenderDistance?: number;
-}
-
-export interface ClientTelemetryResponse {
-  entries: ClientTelemetryEntry[];
-  aggregate: ClientTelemetryAggregate;
-}
-
 export interface ExternalModAllowlistEntry {
   id: number;
   modId: string;

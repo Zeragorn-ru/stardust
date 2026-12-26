@@ -40,7 +40,7 @@ import type {
   ServerLogsResponse,
   ServerLogEntry,
   CrashAiAnalysis,
-  ClientTelemetryResponse,
+  ClientTelemetryEntry,
   ExternalModAllowlistEntry,
   ExternalModBlockRule,
   ExternalModFile,
@@ -505,11 +505,6 @@ export const api = {
     return request("GET", "/api/server/telemetry");
   },
 
-  /** Телеметрия клиентов: свежие отчёты запусков + агрегат за 7 дней. */
-  getClientTelemetry(): Promise<ClientTelemetryResponse> {
-    return request("GET", "/api/client-telemetry");
-  },
-
   getServerLogs(): Promise<ServerLogsResponse> {
     return request("GET", "/api/server/logs");
   },
@@ -718,6 +713,11 @@ export const api = {
   getUsernameHistory(uuid: string, before?: number): Promise<UsernameHistoryPage> {
     const query = before == null ? "" : `?before=${before}`;
     return request("GET", `/api/accounts/${encodeURIComponent(uuid)}/username-history${query}`);
+  },
+
+  /** Клиентская телеметрия игрока: отчёты запусков, свежие сверху. */
+  getAccountClientTelemetry(uuid: string): Promise<ClientTelemetryEntry[]> {
+    return request("GET", `/api/accounts/${encodeURIComponent(uuid)}/client-telemetry`);
   },
 
   getAccountStats(uuid: string): Promise<PlayerStats> {

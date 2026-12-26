@@ -6201,18 +6201,3 @@ input[type="radio"] {
     box-shadow: 0 0 8px rgba(95, 240, 167, 0.7);
     animation: pulse 1.6s ease-in-out infinite;
 }
-
-/* ─── Client telemetry view ───────────────────────── */
-/* Строка таблицы отчётов: FPS и длительность после типа/игрока. */
-.ct-row-summary { display: inline-flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
-.ct-row-meta { color: var(--muted); font-size: var(--fs-xs); }
-/* Детали запуска: модалка чуть уже краш-лога — контент короче. */
-.ct-details-modal { width: min(640px, calc(100vw - 32px)); max-width: 640px; max-height: min(760px, calc(100vh - 48px)); overflow: auto; }
-/* Сетки «окружение» и «настройки графики»: подпись слева, значение справа. */
-.ct-env-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-.ct-env-row { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) 0; border-bottom: 1px dashed var(--border); }
-.ct-env-row:last-child { border-bottom: none; }
-.ct-env-label { color: var(--muted); font-size: var(--fs-xs); flex-shrink: 0; }
-.ct-env-value { text-align: right; min-width: 0; overflow-wrap: anywhere; }
-/* Бейджи выборов модов и шейдерпаков. */
-.ct-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }

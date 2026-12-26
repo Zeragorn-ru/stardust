@@ -10,13 +10,14 @@ import { Button } from "./shadcn";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { PlayerSkinTab } from "./PlayerSkinTab";
 import { PlayerUsernameHistory } from "./PlayerUsernameHistory";
+import { PlayerTelemetryTab } from "./PlayerTelemetryTab";
 import { formatDateTime, formatPlaytime } from "../format";
 import McEmoji from "../emoji/McEmoji";
 import { McText, splitMcText } from "./McText";
 import { IconClose } from "./icons";
 import "./PlayerCardModal.css";
 
-type Tab = "info" | "skin" | "badges" | "actions";
+type Tab = "info" | "skin" | "badges" | "telemetry" | "actions";
 
 // Порядок вкладок — единственный источник для tablist и стрелочной
 // навигации (Left/Right/Home/End, план 9).
@@ -24,6 +25,7 @@ const TAB_ENTRIES = [
   ["info", "Общее"],
   ["skin", "Скин"],
   ["badges", "Бейджи"],
+  ["telemetry", "Телеметрия"],
   ["actions", "Действия"],
 ] as const satisfies readonly [Tab, string][];
 const TAB_KEYS = TAB_ENTRIES.map(([key]) => key) as readonly Tab[];
@@ -191,6 +193,9 @@ export function PlayerCardModal({ account, isSelf = false, stats, onClose, onUpd
           )}
           {tab === "badges" && (
             <BadgesTab account={account} onDirtyChange={setInfoDirty} />
+          )}
+          {tab === "telemetry" && (
+            <PlayerTelemetryTab uuid={account.uuid} />
           )}
           {tab === "actions" && (
             <ActionsTab
