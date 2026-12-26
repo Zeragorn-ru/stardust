@@ -202,6 +202,7 @@ async fn main() {
         .route("/api/cape/:uuid", get(cape))
         .route("/api/stats", get(stats_get))
         .route("/api/stats/session", post(stats_record_session))
+        .route("/api/client-telemetry", post(client_telemetry))
         .route("/api/coins", get(coins_get))
         .route("/api/report-crash", post(report_crash))
         .route("/api/crash-analysis/:id", get(crash_analysis))
@@ -1596,6 +1597,48 @@ async fn stats_record_session(
         )
         .await?;
     Ok(StatusCode::OK)
+}
+
+/// Лимит размера payload клиентской телеметрии: JSONB-поля (настройки
+/// графики, опции шейдерпака) ограничиваются на уровне БД-колонок не
+/// явно, поэтому верхняя граница тела нужна здесь.
+const CLIENT_TELEMETRY_MAX_JSON_CHARS: usize = 64 * 1024;
+
+/// `POST /api/client-telemetry` — отчёт клиентской телеметрии одного
+/// запуска. Присылает лаунчер после завершения сессии, авторизация —
+/// сессией игрока (как у report-crash). Отчёты без внутриигровых метрик
+/// (мод не успел записать файл) тоже принимаются — они подтверждают факт
+/// запуска и окружение.
+async fn client_telemetry(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
+    Json(report): Json<protocol::ClientTelemetryReport>,
+) -> Result<StatusCode, ApiError> {
+    rate_limited(&state, get_client_ip(&headers, addr))?;
+    let account = current_account(&state, &headers).await?;
+
+    // Ограничение свободных JSONB-полей: без него один клиент может
+    // отправить гигантский video_settings/pack_options и раздуть таблицу.
+    let oversized = [
+        report.video_settings.as_ref(),
+        report.shaders.as_ref().and_then(|s| s.pack_options.as_ref()),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|v| v.to_string().len() > CLIENT_TELEMETRY_MAX_JSON_CHARS);
+    if oversized {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Слишком большой payload телеметрии",
+        ));
+    }
+
+    state
+        .store
+        .record_client_telemetry(&account.uuid, &report)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /api/coins` — баланс и последние операции текущего аккаунта.

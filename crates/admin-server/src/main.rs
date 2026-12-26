@@ -496,6 +496,7 @@ async fn main() {
         .route("/api/settings/backup", post(run_backup))
         .route("/api/settings/backups", get(list_backups).delete(remove_backup))
         .route("/api/server/telemetry", get(server_telemetry))
+        .route("/api/client-telemetry", get(client_telemetry))
         .route("/api/server/logs", get(server_logs))
         .route("/api/server/logs/:id", get(server_log))
         .route("/api/server/logs/:id/analyze", post(analyze_server_log))
@@ -6367,6 +6368,32 @@ async fn server_logs(
     Ok(Json(serde_json::json!({
         "logs": logs,
         "averageOnline": average_online,
+    })))
+}
+
+/// GET `/api/client-telemetry` — клиентские отчёты телеметрии (свежие
+/// сверху) и агрегаты по железу/настройкам: карточки для витрины админки.
+async fn client_telemetry(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let entries = state
+        .store
+        .list_client_telemetry(200)
+        .await
+        .map_err(map_store)?;
+    // Агрегаты: средний FPS и средняя дальность прорисовки по свежим
+    // отчётам за неделю (то, что чаще всего сравнивают между игроками).
+    let since = OffsetDateTime::now_utc() - time::Duration::days(7);
+    let aggregate = state
+        .store
+        .client_telemetry_aggregate(since)
+        .await
+        .map_err(map_store)?;
+    Ok(Json(serde_json::json!({
+        "entries": entries,
+        "aggregate": aggregate,
     })))
 }
 

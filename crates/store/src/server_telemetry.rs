@@ -1022,6 +1022,9 @@ impl Store {
                 .await?;
             changed += res.rows_affected();
         }
+        // Клиентские отчёты чистятся отдельно: их ретеншн живёт в
+        // client_telemetry, а не в этом списке таблиц.
+        changed += self.purge_old_client_telemetry().await?;
         Ok(changed)
     }
 }

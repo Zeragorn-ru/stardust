@@ -26,6 +26,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 mod api_token;
 mod build;
+pub mod client_telemetry;
 mod maintenance;
 pub mod server_telemetry;
 mod telegram;

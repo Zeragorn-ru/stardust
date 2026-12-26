@@ -759,3 +759,81 @@ pub struct RecordSessionRequest {
     #[serde(rename = "launchedAt")]
     pub launched_at: String,
 }
+
+/// Отчёт клиентской телеметрии: один запуск игры, собираемый модом и
+/// лаунчером. Мод пишет внутриигровые метрики (FPS, настройки графики,
+/// шейдеры) в файл в `gameDir`, лаунчер после сессии добавляет окружение
+/// (железо, Java, сборку) и отправляет на бэкенд.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClientTelemetryReport {
+    /// Момент окончания сессии (RFC3339), проставляет лаунчер.
+    pub recorded_at: Option<String>,
+    /// Длительность игровой сессии в секундах.
+    #[serde(rename = "durationSeconds")]
+    pub duration_seconds: Option<u64>,
+    /// Версия лаунчера.
+    pub launcher_version: Option<String>,
+    /// SHA-1 кешированного манифеста сборки.
+    pub manifest_sha: Option<String>,
+    /// Активный профиль модов.
+    pub selected_profile: Option<String>,
+    /// Выборы игрока: опциональные моды в формате «имя: вкл/выкл».
+    pub player_choices: Option<Vec<String>>,
+    /// Железо и окружение запуска (заполняет лаунчер).
+    pub hardware: Option<HardwareInfo>,
+    /// Метрики производительности внутри игры (заполняет мод).
+    pub fps: Option<FpsMetrics>,
+    /// Внутриигровые настройки графики (заполняет мод).
+    pub video_settings: Option<serde_json::Value>,
+    /// Шейдерпаки (заполняет мод).
+    pub shaders: Option<ShaderTelemetry>,
+}
+
+/// Железо и окружение запуска, известное лаунчеру.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HardwareInfo {
+    /// Название ОС (windows / macos / linux) и версия.
+    pub os: Option<String>,
+    /// Архитектура (x86_64 / aarch64).
+    pub arch: Option<String>,
+    /// Модель процессора.
+    pub cpu_brand: Option<String>,
+    /// Логические ядра.
+    pub cpu_cores: Option<u32>,
+    /// Общая память машины, МБ.
+    pub total_ram_mb: Option<u64>,
+    /// Память, выделенная игре, МБ.
+    pub allocated_ram_mb: Option<u32>,
+    /// Строка вендора/модели GPU (из логов клиента, если удалось вытащить).
+    pub gpu_info: Option<String>,
+    /// Версия Java, которой запускалась игра.
+    pub java_version: Option<String>,
+    /// Версия Minecraft.
+    pub minecraft_version: Option<String>,
+}
+
+/// Метрики производительности за сессию, собранные модом.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FpsMetrics {
+    pub avg_fps: Option<f64>,
+    pub min_fps: Option<u32>,
+    pub max_fps: Option<u32>,
+    /// Сколько замеров вошло в агрегат (0 — нет достоверных данных).
+    pub samples_count: u32,
+}
+
+/// Телеметрия шейдеров: активный пак и его настройки.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShaderTelemetry {
+    pub enabled: bool,
+    /// Имя активного шейдерпака.
+    pub active_pack: Option<String>,
+    /// Пользовательские настройки пака (как в `<pack>.zip.txt`), JSON-объект.
+    pub pack_options: Option<serde_json::Value>,
+    /// Имена шейдерпаков из каталога `shaderpacks/`.
+    pub installed_packs: Vec<String>,
+}
