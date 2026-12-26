@@ -626,42 +626,8 @@
   gap: var(--space-6);
 }
 
-/* Скользящие средние TPS/MSPT (5 и 10 минут): две колонки с
-   разделителем, значения моноширинные — цифры не пляшут при опросе. */
-.kit-perf-avg {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-5);
-}
-
-.kit-perf-avg-col {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.kit-perf-avg-col + .kit-perf-avg-col {
-  padding-left: var(--space-5);
-  border-left: 1px solid var(--hairline);
-}
-
-.kit-perf-avg-label {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-}
-
-.kit-perf-avg-values {
-  display: flex;
-  gap: var(--space-4);
+.kit-metric-averages {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-.kit-perf-avg-captions {
-  display: flex;
-  gap: var(--space-4);
-  color: var(--faint, var(--muted));
-  font-size: var(--fs-xs);
 }
 
 .kit-online-details {

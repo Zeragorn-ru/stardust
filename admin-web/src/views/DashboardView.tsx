@@ -42,6 +42,15 @@ function msptState(mspt: number): MetricState {
   return "bad";
 }
 
+function averageHint(avg5: number | null, avg10: number | null) {
+  if (avg5 == null && avg10 == null) return null;
+  return (
+    <span className="kit-metric-averages">
+      Среднее за 5 мин: {avg5?.toFixed(1) ?? "—"} · за 10 мин: {avg10?.toFixed(1) ?? "—"}
+    </span>
+  );
+}
+
 function StatusLine({ label, ok, value }: { label: string; ok: boolean; value?: string }) {
   return (
     <div className={`kit-status ${ok ? "kit-status--ok" : "kit-status--bad"}`}>
@@ -76,7 +85,6 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
   const latest = samples.length > 0 ? samples[samples.length - 1] : null;
   const averageOnline = telemetry.data?.averageOnline;
 
-  // Текущие TPS/MSPT уже в сводке; здесь только средние за 5 и 10 минут.
   const avg = (field: "tps" | "mspt", count: number) => {
     const slice = samples.slice(-count);
     return slice.length > 0 ? slice.reduce((sum, sample) => sum + sample[field], 0) / slice.length : null;
@@ -108,34 +116,19 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
             </span>
           )}
         />
-        <Metric value={latest ? latest.tps.toFixed(1) : "—"} label="TPS" state={latest && latest.tps >= 19 ? "ok" : "warn"} />
+        <Metric
+          value={latest ? latest.tps.toFixed(1) : "—"}
+          label="TPS"
+          hint={averageHint(tps5, tps10)}
+          state={latest && latest.tps >= 19 ? "ok" : "warn"}
+        />
         <Metric
           value={latest ? latest.mspt.toFixed(1) : "—"}
           label="MSPT"
-          hint={`≤ ${MSPT_WARN} мс — норма · ≤ ${MSPT_BAD} мс — предупреждение`}
+          hint={averageHint(mspt5, mspt10)}
           state={latest ? msptState(latest.mspt) : "neutral"}
         />
       </div>
-      {(tps5 != null || mspt5 != null) && (
-        <div className="kit-perf-avg" role="group" aria-label="Скользящие средние производительности">
-          <div className="kit-perf-avg-col">
-            <span className="kit-perf-avg-label">TPS</span>
-            <span className="kit-perf-avg-values">
-              <span title="Среднее за 5 минут">{tps5?.toFixed(1) ?? "—"}</span>
-              <span title="Среднее за 10 минут">{tps10?.toFixed(1) ?? "—"}</span>
-            </span>
-            <span className="kit-perf-avg-captions"><span>5 мин</span><span>10 мин</span></span>
-          </div>
-          <div className="kit-perf-avg-col">
-            <span className="kit-perf-avg-label">MSPT</span>
-            <span className="kit-perf-avg-values">
-              <span title="Среднее за 5 минут">{mspt5?.toFixed(1) ?? "—"}</span>
-              <span title="Среднее за 10 минут">{mspt10?.toFixed(1) ?? "—"}</span>
-            </span>
-            <span className="kit-perf-avg-captions"><span>5 мин</span><span>10 мин</span></span>
-          </div>
-        </div>
-      )}
       <div>
         <h3 className="kit-card-title">Онлайн и MSPT за 24 часа</h3>
         <OnlineChart samples={samples} hours={WINDOW_HOURS} />
