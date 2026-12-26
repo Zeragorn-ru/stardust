@@ -27,6 +27,7 @@ const ReleasesView = lazy(() => import("../views/ReleasesView").then(({ Releases
 const SeasonsView = lazy(() => import("../views/SeasonsView").then(({ SeasonsView }) => ({ default: SeasonsView })));
 const SettingsView = lazy(() => import("../views/SettingsView").then(({ SettingsView }) => ({ default: SettingsView })));
 const EventsView = lazy(() => import("../views/EventsView").then(({ EventsView }) => ({ default: EventsView })));
+const ClientTelemetryView = lazy(() => import("../views/ClientTelemetryView").then(({ ClientTelemetryView }) => ({ default: ClientTelemetryView })));
 const BuildsPage = lazy(() => import("./BuildsPage").then(({ BuildsPage }) => ({ default: BuildsPage })));
 
 export function DesktopAppContent() {
@@ -57,6 +58,7 @@ export function DesktopAppContent() {
             <Route path="/guides/:id" element={<GuidesView />} />
             <Route path="/logs" element={<Navigate to="/events" replace />} />
             <Route path="/events" element={<EventsView />} />
+            <Route path="/telemetry" element={<ClientTelemetryView />} />
             <Route path="/mods" element={<ExternalModsView />} />
             <Route path="/seasons" element={<SeasonsView />} />
             <Route path="/releases" element={<ReleasesView />} />

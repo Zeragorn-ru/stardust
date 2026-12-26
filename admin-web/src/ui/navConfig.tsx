@@ -33,6 +33,7 @@ export type NavTab =
   | "news"
   | "guides"
   | "logs"
+  | "telemetry"
   | "mods"
   | "seasons"
   | "releases";
@@ -127,6 +128,15 @@ export const NAV: NavItem[] = [
     route: "/logs",
     group: "Мониторинг",
     icon: (size) => <IconTerminal size={size} />,
+  },
+  {
+    tab: "telemetry",
+    label: "Телеметрия",
+    description: "Клиентские отчёты: производительность, железо и настройки графики.",
+    route: "/telemetry",
+    group: "Мониторинг",
+    // Иконка аналитики поверх терминала Логов — разделы рядом, но разные.
+    icon: (size) => <IconChart size={size} />,
   },
   {
     tab: "mods",

@@ -40,6 +40,7 @@ import type {
   ServerLogsResponse,
   ServerLogEntry,
   CrashAiAnalysis,
+  ClientTelemetryResponse,
   ExternalModAllowlistEntry,
   ExternalModBlockRule,
   ExternalModFile,
@@ -502,6 +503,11 @@ export const api = {
 
   getServerTelemetry(): Promise<ServerTelemetry> {
     return request("GET", "/api/server/telemetry");
+  },
+
+  /** Телеметрия клиентов: свежие отчёты запусков + агрегат за 7 дней. */
+  getClientTelemetry(): Promise<ClientTelemetryResponse> {
+    return request("GET", "/api/client-telemetry");
   },
 
   getServerLogs(): Promise<ServerLogsResponse> {

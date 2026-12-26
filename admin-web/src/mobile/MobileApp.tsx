@@ -23,6 +23,7 @@ const NewsView = lazy(() => import("../views/NewsView").then(({ NewsView }) => (
 const GuidesView = lazy(() => import("../views/GuidesView").then(({ GuidesView }) => ({ default: GuidesView })));
 const LogsView = lazy(() => import("../views/LogsView").then(({ LogsView }) => ({ default: LogsView })));
 const ExternalModsView = lazy(() => import("../views/ExternalModsView").then(({ ExternalModsView }) => ({ default: ExternalModsView })));
+const ClientTelemetryView = lazy(() => import("../views/ClientTelemetryView").then(({ ClientTelemetryView }) => ({ default: ClientTelemetryView })));
 import { IconArrowLeft, IconClose, IconLogout } from "../ui/icons";
 import { McText } from "../ui/McText";
 import { NAV, NAV_GROUPS, isNavTab, type NavTab } from "../ui/navConfig";
@@ -262,6 +263,7 @@ function Shell() {
         {activeTab === "news" && <div className="m-screen"><NewsView mobile /></div>}
         {activeTab === "guides" && <div className="m-screen"><GuidesView mobile /></div>}
         {activeTab === "logs" && <div className="m-screen"><LogsView mobile /></div>}
+        {activeTab === "telemetry" && <div className="m-screen"><ClientTelemetryView /></div>}
         {activeTab === "mods" && <div className="m-screen"><ExternalModsView mobile /></div>}
         {activeTab === "seasons" && <MobileSeasons />}
         {activeTab === "releases" && (

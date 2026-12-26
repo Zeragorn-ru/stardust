@@ -446,6 +446,68 @@ export interface ServerLogsResponse {
   averageOnline: number;
 }
 
+/** Отчёт телеметрии одного запуска игры (строка списка в админке). */
+export interface ClientTelemetryEntry {
+  id: number;
+  recordedAt: string;
+  username?: string;
+  launcherVersion?: string;
+  manifestSha?: string;
+  selectedProfile?: string;
+  /** Выборы опциональных модов: «имя: вкл/выкл». */
+  playerChoices?: string[];
+  durationSeconds?: number;
+  hardware?: ClientHardwareInfo;
+  fps?: ClientFpsMetrics;
+  /** Внутриигровые настройки графики — свободный JSONB (меняется между версиями MC). */
+  videoSettings?: Record<string, unknown>;
+  shaders?: ClientShaderTelemetry;
+}
+
+/** Железо и окружение запуска (заполняет лаунчер). */
+export interface ClientHardwareInfo {
+  os?: string;
+  arch?: string;
+  cpuBrand?: string;
+  cpuCores?: number;
+  totalRamMb?: number;
+  allocatedRamMb?: number;
+  /** Строка вендора/модели GPU (из логов клиента, если удалось вытащить). */
+  gpuInfo?: string;
+  javaVersion?: string;
+  minecraftVersion?: string;
+}
+
+/** Метрики производительности за сессию (собирает мод). */
+export interface ClientFpsMetrics {
+  avgFps?: number;
+  minFps?: number;
+  maxFps?: number;
+  /** Сколько замеров вошло в агрегат (0 — нет достоверных данных). */
+  samplesCount: number;
+}
+
+/** Телеметрия шейдеров: активный пак и его настройки. */
+export interface ClientShaderTelemetry {
+  enabled: boolean;
+  activePack?: string;
+  packOptions?: Record<string, unknown>;
+  installedPacks?: string[];
+}
+
+/** Агрегат по свежим отчётам (store::client_telemetry_aggregate). */
+export interface ClientTelemetryAggregate {
+  reportsCount: number;
+  distinctPlayers: number;
+  avgFps?: number;
+  avgRenderDistance?: number;
+}
+
+export interface ClientTelemetryResponse {
+  entries: ClientTelemetryEntry[];
+  aggregate: ClientTelemetryAggregate;
+}
+
 export interface ExternalModAllowlistEntry {
   id: number;
   modId: string;
