@@ -37,6 +37,10 @@ final class StardustClientLifecycle {
         });
         writeMarker("running", "client_started", Thread.currentThread().getName(), null);
 
+        // Клиентская телеметрия (FPS/настройки/шейдеры) — тот же файл-маркер
+        // лаунчер забирает после сессии, сюда же пишем телеметрию.
+        StardustClientTelemetry.install();
+
         ClientLifecycleEvents.CLIENT_STOPPING.register(client ->
                 writeMarker("normal", "game_shutting_down", Thread.currentThread().getName(), null));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
