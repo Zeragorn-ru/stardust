@@ -69,10 +69,12 @@ export function DashboardView() {
   return (
     <div className="kit-dashboard">
       <ServerSection telemetry={telemetry} />
-      <MaintenanceCard />
-      <div className="kit-two-col">
+      <div className="kit-dashboard-main">
         <PlayersSection telemetry={telemetry} />
-        <BuildsSection />
+        <div className="kit-dashboard-side">
+          <BuildsSection />
+          <MaintenanceCard />
+        </div>
       </div>
       <InfraSection />
     </div>
@@ -101,7 +103,7 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
       loading={telemetry.loading}
       error={telemetry.error}
     >
-      <div className="kit-metric-row">
+      <div className="kit-metric-strip">
         <Metric
           value={latest?.onlineCount ?? "—"}
           label="Онлайн"
@@ -129,7 +131,7 @@ function ServerSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemetr
           state={latest ? msptState(latest.mspt) : "neutral"}
         />
       </div>
-      <div>
+      <div className="kit-dashboard-block">
         <h3 className="kit-card-title">Онлайн и MSPT за 24 часа</h3>
         <OnlineChart samples={samples} hours={WINDOW_HOURS} />
       </div>
@@ -162,7 +164,7 @@ function PlayersSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemet
       error={logs.error}
       actions={<Link className="kit-card-link" to="/events">весь журнал →</Link>}
     >
-      <div className="kit-accounts-line">
+      <div className="kit-metric-strip kit-metric-strip--4">
         <Metric value={accounts.error ? "—" : list.length} label="Аккаунтов" state="neutral" />
         <Metric value={accounts.error ? "—" : list.filter((account) => account.telegramLinked).length} label="С Telegram" />
         <Metric value={accounts.error ? "—" : list.filter((account) => account.banned).length} label="Забанено" state="neutral" />
@@ -170,7 +172,12 @@ function PlayersSection({ telemetry }: { telemetry: AsyncDataState<ServerTelemet
       </div>
       {accounts.error && <div className="kit-card-error">Аккаунты: {accounts.error}</div>}
       {telemetry.error && <div className="kit-card-error">Телеметрия: {telemetry.error}</div>}
-      <LogTable rows={rows} />
+      <div className="kit-dashboard-block">
+        <h3 className="kit-subhead">Последние события</h3>
+        <div className="kit-dashboard-table">
+          <LogTable rows={rows} />
+        </div>
+      </div>
     </SectionCard>
   );
 }
@@ -191,30 +198,36 @@ function BuildsSection() {
       loading={builds.loading}
       error={builds.error}
     >
-      <div className="kit-build-list">
-        {list.map((build) => (
-          <div key={build.id} className={`kit-build-row${build.isActive ? " kit-build-row--active" : ""}`}>
-            <span className="kit-build-name">
-              {build.name}
-              {build.isActive ? " · активная" : ""}
-            </span>
-            <span className="kit-build-meta">
-              {build.mcVersion} · {build.loaderKind} {build.loaderVersion}
-            </span>
-          </div>
-        ))}
-        {!builds.loading && !builds.error && list.length === 0 && <div className="kit-card-empty">Сборок нет</div>}
+      <div className="kit-dashboard-block">
+        <h3 className="kit-subhead">Сборки</h3>
+        <div className="kit-build-list">
+          {list.map((build) => (
+            <div key={build.id} className={`kit-build-row${build.isActive ? " kit-build-row--active" : ""}`}>
+              <span className="kit-build-name">
+                {build.name}
+                {build.isActive ? " · активная" : ""}
+              </span>
+              <span className="kit-build-meta">
+                {build.mcVersion} · {build.loaderKind} {build.loaderVersion}
+              </span>
+            </div>
+          ))}
+          {!builds.loading && !builds.error && list.length === 0 && <div className="kit-card-empty">Сборок нет</div>}
+        </div>
       </div>
-      <div className="kit-channels">
-        {channelList.map((channel) => (
-          <div key={channel.channel} className="kit-channel">
-            <span className="kit-channel-name">Канал {channel.channel}</span>
-            <span className="kit-channel-tag">{channel.tag ?? "не настроен"}</span>
-          </div>
-        ))}
-        {!channels.loading && !channels.error && channelList.length === 0 && (
-          <div className="kit-card-empty">Каналы апдейтера не настроены</div>
-        )}
+      <div className="kit-dashboard-block">
+        <h3 className="kit-subhead">Каналы апдейтера</h3>
+        <div className="kit-channels">
+          {channelList.map((channel) => (
+            <div key={channel.channel} className="kit-channel">
+              <span className="kit-channel-name">Канал {channel.channel}</span>
+              <span className="kit-channel-tag">{channel.tag ?? "не настроен"}</span>
+            </div>
+          ))}
+          {!channels.loading && !channels.error && channelList.length === 0 && (
+            <div className="kit-card-empty">Каналы апдейтера не настроены</div>
+          )}
+        </div>
       </div>
       {channels.error && <div className="kit-card-error">Каналы: {channels.error}</div>}
       {releases.error && <div className="kit-card-error">Релизы: {releases.error}</div>}

@@ -620,6 +620,69 @@
   gap: var(--space-4);
 }
 
+/* Верхняя полоса ключевых метрик: плитки одинаковой высоты, главная
+   метрика (онлайн) чуть шире. Не путать с .kit-metric-row — тот
+   используется в других экранах и остаётся простым flex-рядом. */
+.kit-metric-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.kit-metric-strip--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.kit-metric-strip > .kit-metric {
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--kit-surface-2);
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-sm);
+}
+
+/* Основная сетка дашборда: широкая колонка игроков/событий и узкая
+   колонка сборок и техработ. Колонки тянутся на одну высоту. */
+.kit-dashboard-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: stretch;
+}
+
+.kit-dashboard-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.kit-dashboard-side > .kit-card {
+  flex: 1 1 auto;
+}
+
+/* Внутренний блок карточки: подзаголовок + содержимое с ровным ритмом. */
+.kit-dashboard-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.kit-subhead {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--kit-text);
+}
+
+/* Таблица событий на дашборде не должна распирать колонку на узком экране. */
+.kit-dashboard-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
 .kit-metric-row {
   display: flex;
   flex-wrap: wrap;
@@ -716,16 +779,25 @@
 }
 
 .kit-infra-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
+}
+
+.kit-infra-list > .kit-card-error {
+  grid-column: 1 / -1;
 }
 
 .kit-infra-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-sm);
+  background: var(--kit-surface-2);
   font-size: var(--fs-sm);
 }
 
@@ -734,13 +806,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--kit-muted);
   text-align: right;
-}
-
-.kit-accounts-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-  margin-bottom: var(--space-4);
 }
 
 @media (max-width: 1200px) {
@@ -752,6 +817,14 @@
 
 @media (max-width: 980px) {
   .kit-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kit-dashboard-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kit-infra-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -806,6 +879,15 @@
 @media (max-width: 640px) {
   .kit-shell-main {
     --page-gutter: var(--space-3);
+  }
+
+  .kit-metric-strip,
+  .kit-metric-strip--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kit-metric-strip > .kit-metric--hero {
+    grid-column: 1 / -1;
   }
 }
 
