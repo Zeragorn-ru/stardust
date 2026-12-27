@@ -75,6 +75,11 @@
       "description": "Исследуйте каждый биом в каждом измерении",
       "color": "#ff2a2a"
     },
+    "blazeandcave:challenges/farlander": {
+      "title": "За тридевять земель",
+      "description": "Пропутешествуйте до самой границы обычного мира",
+      "color": "#ff55ff"
+    },
     "blazeandcave:challenges/global_vaccination": {
       "title": "Глобальная вакцинация",
       "description": "Излечите зомби-крестьянина каждой профессии… с каждого биома",

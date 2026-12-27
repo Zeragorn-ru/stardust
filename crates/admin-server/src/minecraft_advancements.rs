@@ -7,8 +7,10 @@ use tokio::io::AsyncReadExt;
 const MAX_PROGRESS_BYTES: u64 = 8 * 1024 * 1024;
 
 // Категория tier:"super_challenge" из функций наград BlazeandCave (Fabric 26.2).
-// Ветка challenges/ содержит также корень и скрытый Farlander, а один
-// сверхвызов использует ванильный ID. Поэтому проверяем точный список ID.
+// Ветка challenges/ содержит также корень (tier:"task"), а один сверхвызов
+// использует ванильный ID. Скрытый Farlander (tier:"hidden") включён в
+// требования корня «Super Challenges» и учитывается как сверхвызов, хотя в
+// моде и не имеет tier:"super_challenge". Поэтому проверяем точный список ID.
 pub(crate) const SUPER_CHALLENGES: &[&str] = &[
     "blazeandcave:challenges/a_million_blocks_away",
     "blazeandcave:challenges/abyss_lord",
@@ -25,6 +27,7 @@ pub(crate) const SUPER_CHALLENGES: &[&str] = &[
     "blazeandcave:challenges/dragon_vs_wither_the_pre_sequel",
     "blazeandcave:challenges/endergeddon",
     "blazeandcave:challenges/explorer_of_worlds",
+    "blazeandcave:challenges/farlander",
     "blazeandcave:challenges/global_vaccination",
     "blazeandcave:challenges/hearts_of_the_stack",
     "blazeandcave:challenges/highway_to_hell",
@@ -156,11 +159,12 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                "blazeandcave:challenges/farlander".to_string(),
                 "blazeandcave:challenges/immortal".to_string(),
                 "minecraft:nether/all_effects".to_string()
             ]
         );
-        assert_eq!(count, 2);
+        assert_eq!(count, 3);
         let (empty_count, empty_ids) = collect_super_challenges(br#"{"DataVersion": 1}"#).unwrap();
         assert_eq!(empty_count, 0);
         assert!(empty_ids.is_empty());
