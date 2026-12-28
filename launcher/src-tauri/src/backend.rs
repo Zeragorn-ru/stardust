@@ -12,6 +12,7 @@ use protocol::{
     PlayerStats, RecordSessionRequest, SessionResponse, SkinImportRequest, SkinUploadRequest,
     TelegramLinkResponse, TwoFactorRequest,
 };
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -904,6 +905,109 @@ pub async fn record_session(
     }
 }
 
+/// GET `/api/xaero-sync/manifest`. Манифест файлов карты/меток Xaero
+/// текущего аккаунта.
+pub async fn fetch_xaero_manifest(
+    client: &reqwest::Client,
+    token: &str,
+) -> Result<Option<protocol::XaeroSyncManifest>, String> {
+    fetch_xaero_manifest_at(client, token, base_url()).await
+}
+
+async fn fetch_xaero_manifest_at(
+    client: &reqwest::Client,
+    token: &str,
+    base: &str,
+) -> Result<Option<protocol::XaeroSyncManifest>, String> {
+    let resp = client
+        .get(format!("{base}/api/xaero-sync/manifest"))
+        .bearer_auth(token)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(network_error)?;
+    if matches!(resp.status(), StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+        return Ok(None); // Сервер ещё не поддерживает синхронизацию.
+    }
+    if resp.status().is_success() {
+        return resp
+            .json::<protocol::XaeroSyncManifest>()
+            .await
+            .map(Some)
+            .map_err(|e| format!("Некорректный ответ манифеста карты: {e}"));
+    }
+    match resp.json::<ErrorBody>().await {
+        Ok(body) => Err(body.error),
+        Err(_) => Err("Не удалось получить манифест карты".to_string()),
+    }
+}
+
+/// GET `/api/xaero-sync/files/:sha256`. Скачивает один файл карты/меток.
+pub async fn download_xaero_file(
+    client: &reqwest::Client,
+    token: &str,
+    sha256: &str,
+    size: usize,
+) -> Result<Vec<u8>, String> {
+    let mut resp = client
+        .get(format!("{}/api/xaero-sync/files/{sha256}", base_url()))
+        .bearer_auth(token)
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(network_error)?;
+    if resp.status().is_success() {
+        let mut bytes = Vec::with_capacity(size);
+        while let Some(chunk) = resp.chunk().await.map_err(network_error)? {
+            if chunk.len() > size - bytes.len() {
+                return Err("Размер файла карты превышает заявленный".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        return Ok(bytes);
+    }
+    match resp.json::<ErrorBody>().await {
+        Ok(body) => Err(body.error),
+        Err(_) => Err("Не удалось скачать файл карты".to_string()),
+    }
+}
+
+/// PUT `/api/xaero-sync/files/:sha256?path=...`. Загружает один файл
+/// карты/меток. Тело — сырые байты.
+pub async fn upload_xaero_file(
+    client: &reqwest::Client,
+    token: &str,
+    sha256: &str,
+    path: &str,
+    expected: Option<&str>,
+    bytes: Vec<u8>,
+) -> Result<bool, String> {
+    let mut request = client
+        .put(format!("{}/api/xaero-sync/files/{sha256}", base_url()))
+        .query(&[("path", path)]);
+    if let Some(expected) = expected {
+        request = request.query(&[("expected", expected)]);
+    }
+    let resp = request
+        .bearer_auth(token)
+        .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+        .timeout(std::time::Duration::from_secs(15))
+        .body(bytes)
+        .send()
+        .await
+        .map_err(network_error)?;
+    if resp.status().is_success() {
+        return Ok(true);
+    }
+    if resp.status() == StatusCode::CONFLICT {
+        return Ok(false);
+    }
+    match resp.json::<ErrorBody>().await {
+        Ok(body) => Err(body.error),
+        Err(_) => Err("Не удалось загрузить файл карты".to_string()),
+    }
+}
+
 /// POST `/api/client-telemetry`. Отчёт клиентской телеметрии одного
 /// запуска (метрики мода + окружение лаунчера). Ошибку вернём строкой —
 /// очереди телеметрии не нужно различать retryable/permanent: и то и
@@ -1257,6 +1361,19 @@ mod manifest_tests {
             request.into_inner().write_all(response).unwrap();
         });
         (url, worker)
+    }
+
+    #[test]
+    fn old_backend_without_xaero_route_is_optional() {
+        let (url, worker) = serve_once(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        tauri::async_runtime::block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let base = url.strip_suffix("/manifest").unwrap();
+            assert!(fetch_xaero_manifest_at(&client, "test-token", base).await.unwrap().is_none());
+        });
+        worker.join().unwrap();
     }
 
     #[test]

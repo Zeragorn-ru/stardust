@@ -30,8 +30,10 @@ use std::time::Duration;
 
 
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
-    http::{header, HeaderMap, StatusCode},
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequest, Path, Query, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::map_response,
     response::{IntoResponse, Response},
     routing::{get, post, put},
     Json, Router,
@@ -68,6 +70,8 @@ struct AppState {
     public_url: String,
     /// Разрешить выдачу ключей для подписанного чата.
     profile_key_enabled: bool,
+    xaero_rate: std::sync::Mutex<XaeroRate>,
+    xaero_uploads: tokio::sync::Semaphore,
 }
 
 type Shared = Arc<AppState>;
@@ -159,6 +163,8 @@ async fn main() {
         keys,
         public_url,
         profile_key_enabled,
+        xaero_rate: std::sync::Mutex::new(XaeroRate::default()),
+        xaero_uploads: tokio::sync::Semaphore::new(XAERO_SYNC_MAX_UPLOADS),
     });
 
     // Фоновое обновление скинов, импортированных с лицензии.
@@ -245,6 +251,18 @@ async fn main() {
         .layer(DefaultBodyLimit::max(EXTERNAL_REPORT_BODY_BYTES));
     let app = app.merge(external_report);
 
+    // Лимит тела и запрет кэширования действуют только на Xaero.
+    let xaero_sync = Router::new()
+        .route("/api/xaero-sync/manifest", get(xaero_sync_manifest))
+        .route(
+            "/api/xaero-sync/files/:sha256",
+            put(xaero_sync_put_file).get(xaero_sync_get_file),
+        )
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(protocol::XAERO_SYNC_MAX_FILE_BYTES))
+        .layer(map_response(xaero_no_store));
+    let app = app.merge(xaero_sync);
+
     let addr = std::env::var("AUTH_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
@@ -307,6 +325,10 @@ impl From<StoreError> for ApiError {
             StoreError::TooMany => ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "Слишком часто. Подождите немного и попробуйте снова",
+            ),
+            StoreError::Quota => ApiError::new(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Превышен лимит хранения",
             ),
             StoreError::Backend(msg) => {
                 tracing::error!("ошибка хранилища: {msg}");
@@ -1641,6 +1663,211 @@ async fn client_telemetry(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// 20 тыс. файлов укладываются в одно окно даже при первой синхронизации.
+// Манифест гораздо тяжелее одного типичного файла, поэтому у него своя квота.
+const XAERO_SYNC_FILE_REQUESTS: u32 = 20_000;
+const XAERO_SYNC_MANIFEST_REQUESTS: u32 = 12;
+const XAERO_SYNC_RATE_WINDOW: Duration = Duration::from_secs(60);
+// При максимальном размере файла не буферизуем больше восьми тел одновременно.
+const XAERO_SYNC_MAX_UPLOADS: usize = 8;
+
+#[derive(Default)]
+struct XaeroRate {
+    accounts: std::collections::HashMap<String, XaeroRateWindow>,
+    last_cleanup: Option<std::time::Instant>,
+}
+
+struct XaeroRateWindow {
+    start: std::time::Instant,
+    files: u32,
+    manifests: u32,
+}
+
+impl XaeroRate {
+    fn allow(&mut self, uuid: &str, manifest: bool, now: std::time::Instant) -> bool {
+        if self
+            .last_cleanup
+            .is_none_or(|last| now.duration_since(last) >= XAERO_SYNC_RATE_WINDOW)
+        {
+            self.accounts
+                .retain(|_, window| now.duration_since(window.start) < XAERO_SYNC_RATE_WINDOW);
+            self.last_cleanup = Some(now);
+        }
+        let new_window = || XaeroRateWindow {
+            start: now,
+            files: 0,
+            manifests: 0,
+        };
+        let window = self
+            .accounts
+            .entry(uuid.to_owned())
+            .or_insert_with(new_window);
+        if now.duration_since(window.start) >= XAERO_SYNC_RATE_WINDOW {
+            *window = new_window();
+        }
+        let (count, max) = if manifest {
+            (&mut window.manifests, XAERO_SYNC_MANIFEST_REQUESTS)
+        } else {
+            (&mut window.files, XAERO_SYNC_FILE_REQUESTS)
+        };
+        if *count >= max {
+            return false;
+        }
+        *count += 1;
+        true
+    }
+}
+
+async fn xaero_account(
+    state: &Shared,
+    headers: &HeaderMap,
+    manifest: bool,
+) -> Result<String, ApiError> {
+    // Сессия ссылается на аккаунт внешним ключом; не читаем запись аккаунта
+    // со скином и прочими полями на каждый запрос файла.
+    let token = bearer_token(headers)?;
+    let uuid = state
+        .store
+        .validate_session(&token)
+        .await
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "Сессия недействительна"))?;
+    let mut rate = state.xaero_rate.lock().unwrap();
+    if !rate.allow(&uuid, manifest, std::time::Instant::now()) {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Слишком много запросов синхронизации. Подождите немного",
+        ));
+    }
+    Ok(uuid)
+}
+
+async fn xaero_no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    response
+}
+
+fn xaero_sha256(hash: &str) -> Result<String, ApiError> {
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Некорректный SHA-256",
+        ));
+    }
+    Ok(hash.to_ascii_lowercase())
+}
+
+/// `GET /api/xaero-sync/manifest` — манифест файлов текущего аккаунта.
+async fn xaero_sync_manifest(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<protocol::XaeroSyncManifest>, ApiError> {
+    let uuid = xaero_account(&state, &headers, true).await?;
+    let entries = state.store.xaero_sync_manifest(&uuid).await?;
+    Ok(Json(protocol::XaeroSyncManifest {
+        files: entries
+            .into_iter()
+            .map(|e| protocol::XaeroSyncFile {
+                path: e.path,
+                sha256: e.sha256,
+                size: e.size,
+                updated_at_unix: e.updated_at_unix,
+            })
+            .collect(),
+    }))
+}
+
+/// `PUT /api/xaero-sync/files/:sha256?path=...&expected=...` — условная
+/// запись файла. Без `expected` создаём путь; иначе заменяем указанную
+/// версию. Повтор уже записанного хеша успешен, другое состояние — 409.
+async fn xaero_sync_put_file(
+    State(state): State<Shared>,
+    Path(sha256): Path<String>,
+    Query(query): Query<XaeroSyncQuery>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let uuid = xaero_account(&state, request.headers(), false).await?;
+    let sha256 = xaero_sha256(&sha256)?;
+    let expected = query.expected.as_deref().map(xaero_sha256).transpose()?;
+    if !protocol::valid_xaero_sync_path(&query.path) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Недопустимый путь синхронизации",
+        ));
+    }
+    // Даём штатным параллельным загрузкам подождать свободного слота.
+    let _slot = tokio::time::timeout(Duration::from_secs(10), state.xaero_uploads.acquire())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Слишком много параллельных загрузок",
+            )
+        })?;
+    // Проверяем сессию и лимиты до буферизации тела запроса; медленный
+    // отправитель не может удерживать слот бесконечно.
+    let body = match tokio::time::timeout(
+        Duration::from_secs(60),
+        Bytes::from_request(request, &state),
+    )
+    .await
+    {
+        Ok(Ok(body)) => body,
+        Ok(Err(err)) => return Ok(err.into_response()),
+        Err(_) => {
+            return Err(ApiError::new(
+                StatusCode::REQUEST_TIMEOUT,
+                "Истекло время загрузки файла",
+            ))
+        }
+    };
+    let actual = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&body));
+    if actual != sha256 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "SHA-256 содержимого не совпадает",
+        ));
+    }
+    match state
+        .store
+        .xaero_sync_put_file(&uuid, &query.path, &sha256, expected.as_deref(), &body)
+        .await?
+    {
+        store::xaero_sync::XaeroSyncPut::Stored => Ok(StatusCode::NO_CONTENT.into_response()),
+        store::xaero_sync::XaeroSyncPut::Conflict => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Файл на сервере уже изменился",
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+struct XaeroSyncQuery {
+    path: String,
+    expected: Option<String>,
+}
+
+/// `GET /api/xaero-sync/files/:sha256` — блоб, на который ссылается
+/// манифест текущего аккаунта. Отсутствующий/чужой блоб возвращает 404.
+async fn xaero_sync_get_file(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(sha256): Path<String>,
+) -> Result<Response, ApiError> {
+    let uuid = xaero_account(&state, &headers, false).await?;
+    let sha256 = xaero_sha256(&sha256)?;
+    let bytes = state
+        .store
+        .xaero_sync_account_blob(&uuid, &sha256)
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Файл не найден"))?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], bytes).into_response())
+}
+
 /// `GET /api/coins` — баланс и последние операции текущего аккаунта.
 async fn coins_get(
     State(state): State<Shared>,
@@ -2882,6 +3109,50 @@ fn parse_minecraft_stats(json: &serde_json::Value) -> MinecraftStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xaero_rate_is_account_scoped_and_supports_initial_sync() {
+        let mut rate = XaeroRate::default();
+        let now = std::time::Instant::now();
+        for _ in 0..XAERO_SYNC_FILE_REQUESTS {
+            assert!(rate.allow("alice", false, now));
+        }
+        assert!(!rate.allow("alice", false, now));
+        for _ in 0..XAERO_SYNC_MANIFEST_REQUESTS {
+            assert!(rate.allow("alice", true, now));
+        }
+        assert!(!rate.allow("alice", true, now));
+        assert!(rate.allow("bob", false, now));
+        assert!(rate.allow("alice", false, now + XAERO_SYNC_RATE_WINDOW));
+        assert!(rate.allow("alice", true, now + XAERO_SYNC_RATE_WINDOW));
+        assert_eq!(rate.accounts.len(), 1);
+    }
+
+    #[test]
+    fn xaero_sha256_accepts_hex_only_and_normalizes_case() {
+        assert_eq!(xaero_sha256(&"A".repeat(64)).ok(), Some("a".repeat(64)));
+        for invalid in [
+            String::new(),
+            "a".repeat(63),
+            "g".repeat(64),
+            format!(" {}", "a".repeat(64)),
+        ] {
+            assert_eq!(
+                xaero_sha256(&invalid).err().unwrap().status,
+                StatusCode::BAD_REQUEST
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn xaero_no_store_covers_error_responses() {
+        let response = xaero_no_store(StatusCode::NOT_FOUND.into_response()).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+    }
 
     #[test]
     fn server_maintenance_snapshot_matches_mod_contract() {

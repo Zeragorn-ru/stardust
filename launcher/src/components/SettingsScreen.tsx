@@ -306,6 +306,7 @@ export default function SettingsScreen({
       (settings.javaCustomPath ?? "") !== (initialSettings.javaCustomPath ?? "") ||
       settings.skipBuildCheck !== initialSettings.skipBuildCheck ||
       settings.autoUpdate !== initialSettings.autoUpdate ||
+      settings.syncXaeroMaps !== initialSettings.syncXaeroMaps ||
       (settings.accent ?? "violet") !== (initialSettings.accent ?? "violet") ||
       (settings.customAccent ?? "") !== (initialSettings.customAccent ?? "") ||
       (settings.theme ?? "classic") !== (initialSettings.theme ?? "classic"));
@@ -1182,6 +1183,27 @@ export default function SettingsScreen({
                   <span className="muted">Версия</span>
                   <span>{info.version}</span>
                 </div>
+              </div>
+            )}
+
+            {section === "game" && settings && (
+              <div className="toggle-row stagger-item">
+                <div className="toggle-row__text">
+                  <span className="toggle-row__title">Синхронизация карты и меток Xaero</span>
+                  <span className="muted field__desc">
+                    Переносить карту сервера StarDust и личные метки между устройствами этого аккаунта
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Синхронизация карты и меток Xaero"
+                  aria-checked={settings.syncXaeroMaps}
+                  className={"switch" + (settings.syncXaeroMaps ? " switch--on" : "")}
+                  onClick={() => setSettings({ ...settings, syncXaeroMaps: !settings.syncXaeroMaps })}
+                >
+                  <span className="switch__knob" />
+                </button>
               </div>
             )}
 
