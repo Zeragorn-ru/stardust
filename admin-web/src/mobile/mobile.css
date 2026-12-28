@@ -1032,7 +1032,8 @@
     grid-template-columns: 1fr;
 }
 
-/* Фильтры остаются видимыми даже при сохранённой выборке. */
+/* Панель фильтров на мобильном сворачивается кнопкой «Фильтры»; чипы
+   активных фильтров остаются видимыми всегда (якорь состояния у таблицы). */
 .m-screen-reuse .accounts-filter-panel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
@@ -1042,6 +1043,84 @@
 .m-screen-reuse .accounts-filter-panel select,
 .m-screen-reuse .accounts-filter-panel button {
     min-height: var(--touch-h);
+}
+
+.m-screen-reuse .accounts-view .accounts-tools {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+}
+
+.m-screen-reuse .accounts-view .accounts-tools-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    margin-left: 0;
+}
+
+.m-screen-reuse .accounts-view .accounts-filters-toggle {
+    display: inline-flex;
+    flex: 0 0 auto;
+    min-height: var(--touch-h);
+}
+
+.m-screen-reuse .accounts-view .accounts-sync-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--touch-h);
+    justify-content: center;
+}
+
+.m-screen-reuse .accounts-view .accounts-sync-label-long {
+    display: none;
+}
+
+.m-screen-reuse .accounts-view .accounts-sync-label-short {
+    display: inline;
+}
+
+.m-screen-reuse .accounts-view .accounts-filter-panel--collapsed-mobile {
+    display: none;
+}
+
+.m-screen-reuse .accounts-view .accounts-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    font-size: var(--fs-sm);
+}
+
+.m-screen-reuse .accounts-view .accounts-summary-result {
+    flex: 1 0 100%;
+}
+
+.m-screen-reuse .accounts-view .accounts-summary-totals {
+    padding-left: 0;
+    border-left: 0;
+    gap: var(--space-1) var(--space-3);
+}
+
+/* Чипы активных фильтров на мобильном: 44px-цель, крестик 32px добирает
+   зону касания внутри чипа, не перекрывая соседей (gap 8px). */
+.m-screen-reuse .accounts-view .accounts-chips .fm-chip {
+    min-height: var(--touch-h);
+}
+
+.m-screen-reuse .accounts-view .accounts-chips .fm-chip-x {
+    position: relative;
+    width: 32px;
+    height: 32px;
+}
+
+.m-screen-reuse .accounts-view .accounts-chips .fm-chip-x::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+}
+
+.m-screen-reuse .accounts-view .accounts-chips .accounts-chip-reset {
+    display: inline-flex;
 }
 
 .m-screen-reuse .fm-chip {
@@ -1165,13 +1244,56 @@
     max-width: 100%;
 }
 
-.m-screen-reuse .account-row .cell-main {
+.m-screen-reuse .accounts-view .account-row .cell-main {
     flex-wrap: wrap;
     min-width: 0;
 }
 
+/* UUID занимает всю ширину карточки и переносится, кнопка копирования
+   остаётся справа; пустая колонка под стрелку в карточке не нужна. */
+.m-screen-reuse .accounts-view .account-row .account-uuid-cell {
+    grid-column: 1 / -1;
+}
+
+.m-screen-reuse .accounts-view .account-row .copy-cell {
+    width: 100%;
+}
+
+.m-screen-reuse .accounts-view .account-row .copy-cell > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+
+.m-screen-reuse .accounts-view .account-row .account-ban-reason {
+    display: none;
+}
+
+.m-screen-reuse .accounts-view .account-row .account-arrow-cell {
+    display: none;
+}
+
+.m-screen-reuse .accounts-view .account-row:active {
+    background: var(--accent-hover);
+}
+
+@media (hover: none) {
+    .m-screen-reuse .accounts-view .account-row:hover {
+        background: var(--surface);
+    }
+}
+
 .m-screen-reuse .row-arrow {
     display: none;
+}
+
+/* Кнопки в пустых состояниях и предупреждениях — 44px для пальца. */
+.m-screen-reuse .accounts-view .empty-state-panel button,
+.m-screen-reuse .accounts-view .account-stats-warning button {
+    min-height: var(--touch-h);
 }
 
 /* Кнопка копирования UUID: визуально компактная (32px), зона касания

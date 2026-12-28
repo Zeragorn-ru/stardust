@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 export interface SelectOption<T extends string> {
   value: T;
   label: string;
+  disabled?: boolean;
 }
 
 export interface SelectProps<T extends string> {
@@ -27,7 +28,7 @@ export function Select<T extends string>({ value, onChange, options, label, aria
       onChange={(event) => onChange(event.target.value as T)}
     >
       {options.map((option) => (
-        <option key={option.value} value={option.value}>
+        <option key={option.value} value={option.value} disabled={option.disabled}>
           {option.label}
         </option>
       ))}

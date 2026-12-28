@@ -563,8 +563,9 @@ label {
     align-items: end;
 }
 
-/* .accounts-filter-toolbar удалён (план 3.3): панель фильтров и чипы
-   активных фильтров всегда видимы — тумблер свёрнутого режима не нужен. */
+/* На десктопе панель фильтров всегда раскрыта (тумблер скрыт); на мобильном
+   (.m-screen-reuse) она сворачивается кнопкой «Фильтры», а чипы активных
+   фильтров остаются видимыми даже в свёрнутом состоянии. */
 
 /* Селекты панели — kit-Select (admin-v2): нативный select под общим скином,
    старые локальные стили select убраны. */
@@ -609,6 +610,38 @@ label {
     margin-left: var(--space-1);
 }
 
+.accounts-view .accounts-tools-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-left: auto;
+}
+
+.accounts-view .accounts-filters-toggle {
+    display: none;
+}
+
+.accounts-view .accounts-sync-label-short {
+    display: none;
+}
+
+.accounts-view .accounts-summary-result {
+    white-space: nowrap;
+}
+
+.accounts-view .accounts-summary-totals {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+    padding-left: var(--space-4);
+    border-left: 1px solid var(--hairline);
+}
+
+.accounts-view .accounts-summary-total-label {
+    color: var(--faint);
+}
+
 .accounts-chips:empty {
     display: none;
 }
@@ -617,6 +650,12 @@ label {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
+}
+
+/* Чип «Сбросить всё» нужен на мобильном, когда панель фильтров свёрнута;
+   на десктопе панель всегда открыта и там достаточно кнопки в панели. */
+.accounts-chips .accounts-chip-reset {
+    display: none;
 }
 
 @media (max-width: 1200px) {
@@ -642,6 +681,129 @@ label {
 .account-stats-warning span {
     color: var(--muted);
     font-size: var(--fs-sm);
+}
+
+/* --- Accounts: состояние статистики, бейджи, кнопка открытия --- */
+
+.accounts-view .account-stat-value {
+    display: inline-block;
+    min-width: 48px;
+}
+
+.accounts-view .account-stat-value.is-loading {
+    height: 12px;
+    border-radius: var(--radius-xs);
+    color: transparent;
+    user-select: none;
+    background: linear-gradient(
+        90deg,
+        var(--panel-2) 25%,
+        var(--border) 50%,
+        var(--panel-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: skin-shimmer 1.2s ease-in-out infinite;
+}
+
+.accounts-view .account-stat-value.is-error {
+    color: var(--faint);
+}
+
+.accounts-view .cell-main > .sd-badge {
+    flex: 0 0 auto;
+}
+
+.accounts-view .account-ban-badge {
+    max-width: 220px;
+}
+
+.accounts-view .account-ban-reason {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.accounts-view .account-sort-mark {
+    margin-left: var(--space-1);
+    color: var(--accent);
+}
+
+.accounts-view .account-open-link {
+    display: inline-block;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    cursor: pointer;
+}
+
+.accounts-view .account-open-link:hover:not(:disabled) {
+    border-color: transparent;
+    background: none;
+}
+
+.accounts-view .account-open-link:active:not(:disabled) {
+    transform: none;
+}
+
+.accounts-view .account-open-link:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.accounts-view .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (max-width: 640px) {
+    .accounts-view .accounts-tools-actions {
+        width: 100%;
+        margin-left: 0;
+    }
+    .accounts-view .accounts-sync-btn {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: var(--touch-h);
+    }
+    .accounts-view .accounts-sync-label-long {
+        display: none;
+    }
+    .accounts-view .accounts-sync-label-short {
+        display: inline;
+    }
+    .accounts-view .accounts-summary {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-3);
+        font-size: var(--fs-sm);
+    }
+    .accounts-view .accounts-summary-result {
+        flex: 1 0 100%;
+    }
+    .accounts-view .accounts-summary-totals {
+        padding-left: 0;
+        border-left: 0;
+        gap: var(--space-1) var(--space-3);
+    }
 }
 
 /* --- Login --- */
