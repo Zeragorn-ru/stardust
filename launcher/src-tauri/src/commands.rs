@@ -98,6 +98,9 @@ pub struct Settings {
     /// обновления без участия пользователя.
     #[serde(rename = "autoUpdate", default = "default_true")]
     pub auto_update: bool,
+    /// Синхронизация карты и меток Xaero для сервера StarDust.
+    #[serde(rename = "syncXaeroMaps", default = "default_true")]
+    pub sync_xaero_maps: bool,
     /// Бета-канал обновлений: устанавливать pre-release версии лаунчера.
     #[serde(rename = "betaUpdates", default)]
     pub beta_updates: bool,
@@ -194,6 +197,7 @@ impl Default for Settings {
             java_custom_path: None,
             skip_build_check: false,
             auto_update: true,
+            sync_xaero_maps: true,
             beta_updates: false,
             accent: Accent::default(),
             custom_accent: None,
@@ -605,6 +609,7 @@ mod settings_tests {
             // Старый settings.json без ключей автообновления должен
             // десериализоваться: autoUpdate = true, betaUpdates = false.
             assert!(settings.auto_update);
+            assert!(settings.sync_xaero_maps);
             assert!(!settings.beta_updates);
             assert_eq!(settings.java_provider, JavaProvider::Temurin);
             assert_eq!(settings.java_custom_path, None);
@@ -3227,17 +3232,19 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
         backend::fetch_external_policy(&state.http(), &token, &data_dir, &profile_id).await
     };
 
+    let sync_xaero = settings.sync_xaero_maps;
     let (mut child, external, launched_game_dir, launched_manifest) = minecraft::launch(
         app.clone(),
         &state.http(),
         minecraft::LaunchOptions {
-            data_dir: paths::data_dir(&app),
+            data_dir: data_dir.clone(),
             settings_memory_mb: memory_mb,
             download_concurrency: settings.download_concurrency as usize,
             java_provider: settings.java_provider,
             java_custom_path: settings.java_custom_path.clone(),
             proxy_type: settings.proxy_type,
             skip_build_check: settings.skip_build_check,
+            sync_xaero_maps: sync_xaero,
             profile,
             access_token: token.clone(),
             external_policy,
@@ -3294,7 +3301,8 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
     tokio::spawn(async move {
         const EARLY_WINDOW_SECS: i64 = 15;
         let mut exit_status = None;
-        loop {
+        let state2 = app_handle.state::<AppState>();
+        let exit_lock = loop {
             let elapsed = (time::OffsetDateTime::now_utc() - launched_at).whole_seconds();
             let sleep = if elapsed < EARLY_WINDOW_SECS {
                 std::time::Duration::from_millis(500)
@@ -3303,7 +3311,9 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
             };
             tokio::time::sleep(sleep).await;
 
-            let state2 = app_handle.state::<AppState>();
+            // Удерживаем тот же лок после выхода игры, пока читаем её файлы.
+            // Иначе новый запуск или перенос данных может пересечься с выгрузкой.
+            let lock = state2.launch_lock.lock().await;
             let mut guard = state2.game.lock().unwrap();
             if let Some(child) = guard.as_mut() {
                 match child.try_wait() {
@@ -3311,20 +3321,20 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                         exit_status = Some(status);
                         *guard = None;
                         crate::game_guard::clear(&data_dir2);
-                        break;
+                        break lock;
                     }
                     Ok(None) => {}
                     Err(e) => {
                         tracing::warn!("[game] try_wait: {e}");
                         *guard = None;
                         crate::game_guard::clear(&data_dir2);
-                        break;
+                        break lock;
                     }
                 }
             } else {
-                break;
+                break lock;
             }
-        }
+        };
 
         let duration = (time::OffsetDateTime::now_utc() - launched_at)
             .whole_seconds()
@@ -3381,6 +3391,12 @@ async fn play_game(state: State<'_, AppState>, app: AppHandle, launch_id: String
                 || mod_status.as_deref() == Some("crash"));
 
         let intentionally_stopped = state_for_stopped_game(&app_handle, child_id);
+        if sync_xaero && exit_status.is_some() && get_settings_cached(&state2, &app_handle).sync_xaero_maps {
+            if let Err(e) = crate::xaero_sync::after_game(&http, &token, &profile_id, &game_dir).await {
+                tracing::warn!("[xaero] выгрузка не завершена: {e}");
+            }
+        }
+        drop(exit_lock);
         if !intentionally_stopped && ((quick_exit && looks_like_start_failure) || is_crash) {
             if quick_exit && looks_like_start_failure {
                 let label = launch_failure_label(&log_content, exit_code);

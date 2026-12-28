@@ -837,3 +837,130 @@ pub struct ShaderTelemetry {
     /// Имена шейдерпаков из каталога `shaderpacks/`.
     pub installed_packs: Vec<String>,
 }
+
+/// Игровой сервер, чьи карта и метки Xaero синхронизируются между
+/// устройствами. Остальные миры/серверы не синхронизируются.
+pub const XAERO_SERVER_HOST: &str = "play.stardust-mc.xyz";
+/// Идентификатор мира Xaero для этого сервера (`Multiplayer_<host>`).
+pub const XAERO_SERVER_WORLD_ID: &str = "Multiplayer_play.stardust-mc.xyz";
+pub const XAERO_SYNC_MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Только данные карты и меток нашего сервера. Список общий для API и
+/// лаунчера: кэши, временные файлы и платформозависимые пути не переносятся.
+pub fn valid_xaero_sync_path(path: &str) -> bool {
+    if path.len() > 1024 {
+        return false;
+    }
+    let mut parts = path.split('/');
+    let Some(kind) = parts.next() else {
+        return false;
+    };
+    if parts.next() != Some(XAERO_SERVER_WORLD_ID) {
+        return false;
+    }
+    let Some(dim) = parts.next() else {
+        return false;
+    };
+    let Some(world) = parts.next() else {
+        return false;
+    };
+    let integer = |s: &str| s.parse::<i32>().is_ok_and(|n| n.to_string() == s);
+    if kind == "minimap" {
+        return dim.strip_prefix("dim%").is_some_and(integer)
+            && world
+                .strip_prefix("mw$default_")
+                .and_then(|suffix| suffix.strip_suffix(".txt"))
+                .is_some_and(integer)
+            && parts.next().is_none();
+    }
+    if kind != "world-map"
+        || !(dim == "null" || dim.strip_prefix("DIM").is_some_and(integer))
+        || world != "mw$default"
+    {
+        return false;
+    }
+    let Some(mut region) = parts.next() else {
+        return false;
+    };
+    if region == "caves" {
+        // Номера слоёв пещер (в т. ч. отрицательные высоты).
+        let Some(layer_or_region) = parts.next() else {
+            return false;
+        };
+        region = if integer(layer_or_region) {
+            let Some(file) = parts.next() else {
+                return false;
+            };
+            file
+        } else {
+            layer_or_region
+        };
+    }
+    parts.next().is_none()
+        && region
+            .strip_suffix(".zip")
+            .and_then(|s| s.split_once('_'))
+            .is_some_and(|(x, z)| integer(x) && integer(z))
+}
+
+#[cfg(test)]
+mod xaero_sync_path_tests {
+    use super::*;
+
+    #[test]
+    fn only_stardust_map_regions_and_waypoint_files() {
+        for (kind, suffix) in [
+            ("world-map", "null/mw$default/-1_2.zip"),
+            ("world-map", "DIM-1/mw$default/caves/-2/-1_2.zip"),
+            ("minimap", "dim%-1/mw$default_1.txt"),
+        ] {
+            assert!(valid_xaero_sync_path(&format!(
+                "{kind}/{XAERO_SERVER_WORLD_ID}/{suffix}"
+            )));
+        }
+        for suffix in [
+            "null/mw$default/../0_0.zip",
+            "null/mw$default/cache/0_0.zip",
+            "null/mw$default/cache_1/0_0.xwmc",
+            "null/mw$default/0_0.zip:stream",
+            "null/mw$default/0_0.zip ",
+            "null/mw$default/0_0.zip/0_1.zip",
+            "null/mw$default\\0_0.zip",
+            "null/mw$default/00_0.zip",
+        ] {
+            assert!(!valid_xaero_sync_path(&format!(
+                "world-map/{XAERO_SERVER_WORLD_ID}/{suffix}"
+            )));
+        }
+        assert!(!valid_xaero_sync_path(
+            "minimap/Multiplayer_example.org/dim%0/mw$default_1.txt"
+        ));
+    }
+}
+
+/// Файл манифеста синхронизации карты и меток Xaero для сервера.
+///
+/// Лаунчер сопоставляет свой локальный список файлов с этим манифестом и
+/// докачивает/выгружает только отличающиеся файлы. Ключ — относительный
+/// путь внутри каталога `xaero` (`world-map/...` или `minimap/...`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct XaeroSyncFile {
+    /// Относительный путь (POSIX-разделители), например
+    /// `world-map/Multiplayer_play.stardust-mc.xyz/null/mw$default/0_0.zip`
+    /// или `minimap/Multiplayer_play.stardust-mc.xyz/dim%0/mw$default_1.txt`.
+    pub path: String,
+    /// SHA-256 содержимого (hex, нижний регистр).
+    pub sha256: String,
+    /// Размер в байтах.
+    pub size: u64,
+    /// Время принятия версии сервером (unix-секунды), для диагностики.
+    pub updated_at_unix: i64,
+}
+
+/// Ответ `GET /api/xaero-sync/manifest`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct XaeroSyncManifest {
+    pub files: Vec<XaeroSyncFile>,
+}

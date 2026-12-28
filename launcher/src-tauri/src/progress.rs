@@ -28,12 +28,13 @@ pub enum Stage {
     NeoForgeLibraries,
     Natives,
     Modpack,
+    Xaero,
     Launch,
 }
 
 impl Stage {
     /// Все этапы по порядку. Сумма весов специально равна 100.
-    const ORDER: [Stage; 10] = [
+    const ORDER: [Stage; 11] = [
         Stage::Java,
         Stage::Version,
         Stage::Client,
@@ -43,6 +44,7 @@ impl Stage {
         Stage::NeoForgeLibraries,
         Stage::Natives,
         Stage::Modpack,
+        Stage::Xaero,
         Stage::Launch,
     ];
 
@@ -57,7 +59,8 @@ impl Stage {
             Stage::NeoForgeInstall => 14.0,
             Stage::NeoForgeLibraries => 12.0,
             Stage::Natives => 2.0,
-            Stage::Modpack => 11.0,
+            Stage::Modpack => 8.0,
+            Stage::Xaero => 3.0,
             Stage::Launch => 2.0,
         }
     }

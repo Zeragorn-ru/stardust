@@ -29,6 +29,7 @@ mod build;
 pub mod client_telemetry;
 mod maintenance;
 pub mod server_telemetry;
+pub mod xaero_sync;
 mod telegram;
 pub use api_token::{
     api_token_matches, generate_api_token, hash_api_token, token_prefix, ApiAuditEntry,
@@ -310,6 +311,8 @@ pub enum StoreError {
     BadPassword,
     #[error("слишком часто, попробуйте позже")]
     TooMany,
+    #[error("превышен лимит хранения")]
+    Quota,
     #[error("сбой хранилища: {0}")]
     Backend(String),
 }
@@ -1293,6 +1296,10 @@ impl Store {
             .rows_affected();
         if changed == 0 {
             return Err(StoreError::NotFound);
+        }
+        // Ссылки на блобы удалены каскадом — подчищаем осиротевшее содержимое.
+        if let Err(err) = self.xaero_sync_gc().await {
+            tracing::warn!(%err, "не удалось очистить блобы Xaero после удаления аккаунта");
         }
         Ok(())
     }

@@ -58,6 +58,7 @@ pub struct LaunchOptions {
     pub java_custom_path: Option<String>,
     pub proxy_type: crate::commands::ProxyType,
     pub skip_build_check: bool,
+    pub sync_xaero_maps: bool,
     pub profile: PlayerProfile,
     pub access_token: String,
     /// Политика сторонних файлов из auth-server /api/external-policy:
@@ -86,6 +87,7 @@ pub async fn launch(
         java_custom_path,
         proxy_type,
         skip_build_check,
+        sync_xaero_maps,
         profile,
         access_token,
         external_policy,
@@ -370,6 +372,15 @@ pub async fn launch(
     {
         suppress_betterclouds_gpu_warning(&game_dir);
         disable_asyncparticles_gpu_acceleration(&game_dir);
+    }
+
+    if sync_xaero_maps {
+        progress.begin(Stage::Xaero, "checking", "Сверяем карту и метки Xaero…");
+    }
+    if let Err(e) = crate::xaero_sync::before_game(
+        http, &access_token, &profile.id, &game_dir, sync_xaero_maps, &progress,
+    ).await {
+        tracing::warn!("[xaero] синхронизация не завершена: {e}");
     }
 
     progress.begin(Stage::Launch, "launching", "Запускаем Minecraft…");

@@ -154,7 +154,6 @@ pub fn compute_sha256_file(path: &std::path::Path) -> Result<String, String> {
 }
 
 /// Хеш-функция: вычисляет SHA-256 для буфера и возвращает hex-строку.
-#[cfg(test)]
 pub fn compute_sha256_buf(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(data);

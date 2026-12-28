@@ -159,6 +159,7 @@ export interface Settings {
   skipBuildCheck: boolean;
   /** Проверять и устанавливать обновления лаунчера автоматически. */
   autoUpdate: boolean;
+  syncXaeroMaps: boolean;
   /** Устанавливать pre-release (бета) версии лаунчера. */
   betaUpdates: boolean;
   /** Показывать вкладку «Отладка» администратору. */

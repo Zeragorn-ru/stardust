@@ -89,6 +89,7 @@ const FALLBACK_SETTINGS: Settings = {
   javaCustomPath: null,
   skipBuildCheck: false,
   autoUpdate: true,
+  syncXaeroMaps: true,
   betaUpdates: false,
   debugEnabled: false,
 };

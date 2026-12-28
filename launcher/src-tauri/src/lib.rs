@@ -4,6 +4,7 @@
 mod backend;
 mod cancel;
 mod client_telemetry;
+mod xaero_sync;
 mod commands;
 mod fsutil;
 mod game_font;
