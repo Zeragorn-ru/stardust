@@ -209,6 +209,17 @@ export interface PlayerStats {
   lastJoinedAt?: string;
 }
 
+/// Страница списка аккаунтов: серверные фильтры/сортировка/пагинация и
+/// счётчики сводки.
+export interface AccountsPageResponse {
+  items: Account[];
+  total: number;
+  totalAccounts: number;
+  adminCount: number;
+  telegramCount: number;
+  bannedCount: number;
+}
+
 export interface CreateBuildInput {
   name: string;
   version: string;

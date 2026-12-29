@@ -158,6 +158,54 @@ pub struct Account {
     pub site_showcase: bool,
 }
 
+/// Поле сортировки страницы аккаунтов.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountSortField {
+    Username,
+    Role,
+    Playtime,
+    LastJoined,
+}
+
+/// Направление сортировки страницы аккаунтов.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortDirection {
+    Asc,
+    Desc,
+}
+
+/// Параметры серверной выборки страницы аккаунтов (админка).
+#[derive(Debug, Clone)]
+pub struct AccountPageRequest {
+    /// Поиск по нику или UUID (без учёта регистра и дефисов у UUID).
+    pub query: String,
+    /// `Some(true)` — только админы, `Some(false)` — только игроки.
+    pub admin_only: Option<bool>,
+    /// `Some(true)` — только забаненные, `Some(false)` — активные.
+    pub banned_only: Option<bool>,
+    /// `Some(true)` — только с Telegram, `Some(false)` — без него.
+    pub telegram_linked_only: Option<bool>,
+    /// `Some(true)` — только с входами, `Some(false)` — без входов.
+    pub joined_only: Option<bool>,
+    pub sort: AccountSortField,
+    pub dir: SortDirection,
+    pub limit: i64,
+    pub offset: i64,
+}
+
+/// Страница аккаунтов и счётчики для сводки админки.
+#[derive(Debug, Clone)]
+pub struct AccountPage {
+    pub items: Vec<Account>,
+    /// Число аккаунтов под текущими фильтрами (без пагинации).
+    pub total: i64,
+    /// Всего аккаунтов в базе.
+    pub total_accounts: i64,
+    pub admin_count: i64,
+    pub telegram_count: i64,
+    pub banned_count: i64,
+}
+
 /// Активная блокировка аккаунта.
 #[derive(Debug, Clone)]
 pub struct Ban {
@@ -1472,6 +1520,92 @@ impl Store {
         Ok(rows.iter().map(row_to_account).collect())
     }
 
+    /// Серверная выборка страницы аккаунтов: поиск, фильтры, сортировка и
+    /// пагинация в SQL. Счётчики сводки считаются по всей таблице отдельно,
+    /// `total` — по текущим фильтрам.
+    pub async fn accounts_page(
+        &self,
+        request: AccountPageRequest,
+    ) -> Result<AccountPage, StoreError> {
+        const FILTER_SQL: &str = "\
+            ($1::text = '' OR strpos(lower(username), $1::text) > 0 \
+                OR ($2::text <> '' AND strpos(replace(lower(uuid), '-', ''), $2::text) > 0)) \
+            AND ($3::bool IS NULL OR (role = 'admin') = $3::bool) \
+            AND ($4::bool IS NULL OR (banned AND (banned_until IS NULL OR banned_until > NOW())) = $4::bool) \
+            AND ($5::bool IS NULL OR (telegram_chat_id IS NOT NULL) = $5::bool) \
+            AND ($6::bool IS NULL OR (last_joined_at IS NOT NULL) = $6::bool)";
+        let query_lower = request.query.trim().to_lowercase();
+        let uuid_query = query_lower.replace('-', "");
+        let order = match (request.sort, request.dir) {
+            (AccountSortField::Username, SortDirection::Asc) => "username_lower ASC",
+            (AccountSortField::Username, SortDirection::Desc) => "username_lower DESC",
+            (AccountSortField::Role, SortDirection::Desc) => {
+                "(role = 'admin') DESC, username_lower ASC"
+            }
+            (AccountSortField::Role, SortDirection::Asc) => {
+                "(role = 'admin') ASC, username_lower ASC"
+            }
+            (AccountSortField::Playtime, SortDirection::Desc) => {
+                "playtime_seconds DESC, username_lower ASC"
+            }
+            (AccountSortField::Playtime, SortDirection::Asc) => {
+                "playtime_seconds ASC, username_lower ASC"
+            }
+            (AccountSortField::LastJoined, SortDirection::Desc) => {
+                "last_joined_at DESC NULLS LAST, username_lower ASC"
+            }
+            (AccountSortField::LastJoined, SortDirection::Asc) => {
+                "last_joined_at ASC NULLS LAST, username_lower ASC"
+            }
+        };
+
+        let total: i64 =
+            sqlx::query_scalar(&format!("SELECT COUNT(*) FROM accounts WHERE {FILTER_SQL}"))
+                .bind(&query_lower)
+                .bind(&uuid_query)
+                .bind(request.admin_only)
+                .bind(request.banned_only)
+                .bind(request.telegram_linked_only)
+                .bind(request.joined_only)
+                .fetch_one(&self.pool)
+                .await?;
+
+        let sql = format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE {FILTER_SQL} \
+             ORDER BY {order} LIMIT $7 OFFSET $8"
+        );
+        let rows = sqlx::query(&sql)
+            .bind(&query_lower)
+            .bind(&uuid_query)
+            .bind(request.admin_only)
+            .bind(request.banned_only)
+            .bind(request.telegram_linked_only)
+            .bind(request.joined_only)
+            .bind(request.limit)
+            .bind(request.offset)
+            .fetch_all(&self.pool)
+            .await?;
+
+        let summary = sqlx::query(
+            "SELECT COUNT(*) AS total_accounts, \
+                    COUNT(*) FILTER (WHERE role = 'admin') AS admin_count, \
+                    COUNT(*) FILTER (WHERE telegram_chat_id IS NOT NULL) AS telegram_count, \
+                    COUNT(*) FILTER (WHERE banned AND (banned_until IS NULL OR banned_until > NOW())) AS banned_count \
+             FROM accounts",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(AccountPage {
+            items: rows.iter().map(row_to_account).collect(),
+            total,
+            total_accounts: summary.get("total_accounts"),
+            admin_count: summary.get("admin_count"),
+            telegram_count: summary.get("telegram_count"),
+            banned_count: summary.get("banned_count"),
+        })
+    }
+
     /// Возвращает UUID всех аккаунтов (без дефисов).
     pub async fn all_account_uuids(&self) -> Result<Vec<String>, StoreError> {
         let uuids: Vec<String> = sqlx::query_scalar("SELECT uuid FROM accounts")
@@ -1714,6 +1848,36 @@ impl Store {
                 .fetch_one(&self.pool)
                 .await?;
         Ok((row.get("playtime_seconds"), row.get("last_joined_at")))
+    }
+
+    /// Пакетная статистика по списку UUID: один SELECT вместо запроса на
+    /// каждый аккаунт. Отсутствующие UUID просто не попадают в ответ.
+    pub async fn playtime_batch(
+        &self,
+        uuids: &[String],
+    ) -> Result<HashMap<String, (i64, Option<OffsetDateTime>)>, StoreError> {
+        if uuids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let keys: Vec<String> = uuids.iter().map(|uuid| normalize_uuid(uuid)).collect();
+        let rows = sqlx::query(
+            "SELECT uuid, playtime_seconds, last_joined_at FROM accounts WHERE uuid = ANY($1)",
+        )
+        .bind(&keys)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let uuid = normalize_uuid(&row.get::<String, _>("uuid"));
+            out.insert(
+                uuid,
+                (
+                    row.get::<i64, _>("playtime_seconds"),
+                    row.get::<Option<OffsetDateTime>, _>("last_joined_at"),
+                ),
+            );
+        }
+        Ok(out)
     }
 
     /// Устанавливает абсолютное время игры (в секундах) из статистики Minecraft.

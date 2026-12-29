@@ -7,7 +7,7 @@ import { AccountsView } from "../views/AccountsView";
 export function MobileAccounts() {
   return (
     <div className="m-screen m-screen-reuse">
-      <AccountsView />
+      <AccountsView mobile />
     </div>
   );
 }

@@ -1045,6 +1045,61 @@
     min-height: var(--touch-h);
 }
 
+.m-screen-reuse .accounts-view .accounts-sort-control {
+    grid-column: 1 / -1;
+}
+
+.m-screen-reuse .accounts-view .accounts-sort-dir-btn {
+    width: var(--touch-h);
+    min-width: var(--touch-h);
+    height: var(--touch-h);
+    padding: 0;
+}
+
+.m-screen-reuse .accounts-view .accounts-summary-updated {
+    flex: 1 0 100%;
+    margin-left: 0;
+    white-space: normal;
+}
+
+.m-screen-reuse .accounts-view .accounts-pager {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: var(--space-3) 0 var(--space-1);
+}
+
+.m-screen-reuse .accounts-view .accounts-pager-status {
+    grid-column: 1 / -1;
+    grid-row: 1;
+}
+
+.m-screen-reuse .accounts-view .accounts-pager button {
+    grid-row: 2;
+    min-height: var(--touch-h);
+    justify-content: center;
+}
+
+.m-screen-reuse .accounts-view .accounts-pager button:first-child {
+    grid-column: 1;
+}
+
+.m-screen-reuse .accounts-view .accounts-pager button:last-child {
+    grid-column: 2;
+}
+
+/* Скелетон на мобильном повторяет карточки, но без подписей data-label. */
+.m-screen-reuse .accounts-view .account-skeleton-row td[data-label]::before {
+    content: none;
+}
+
+.m-screen-reuse .accounts-view .account-skeleton-row .skeleton-bar {
+    width: 100%;
+    max-width: 220px;
+}
+
+.m-screen-reuse .accounts-view .account-skeleton-row .skeleton-bar--short {
+    max-width: 72px;
+}
+
 .m-screen-reuse .accounts-view .accounts-tools {
     display: grid;
     grid-template-columns: 1fr;

@@ -50,6 +50,39 @@ export function formatPlaytime(seconds?: number): string {
 }
 
 
+/// Русское склонение числительного: 1 минуту / 2 минуты / 5 минут.
+export function pluralRu(count: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(count);
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+/// Относительное время для таблицы аккаунтов и отметки обновления
+/// статистики: «только что», «5 минут назад», «2 дня назад». Для старых
+/// дат — месяцы/годы; точную дату показываем в title.
+export function formatRelativeTime(value: string | number, now: number = Date.now()): string {
+  const date = typeof value === "number" ? new Date(value) : parseDate(value);
+  if (!date || Number.isNaN(date.getTime())) return "—";
+  const diffMs = Math.max(0, now - date.getTime());
+  const seconds = Math.floor(diffMs / 1000);
+  if (seconds < 60) return "только что";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} ${pluralRu(minutes, "минуту", "минуты", "минут")} назад`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ${pluralRu(hours, "час", "часа", "часов")} назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ${pluralRu(days, "день", "дня", "дней")} назад`;
+  if (days < 365) {
+    const months = Math.floor(days / 30);
+    return `${months} ${pluralRu(months, "месяц", "месяца", "месяцев")} назад`;
+  }
+  const years = Math.floor(days / 365);
+  return `${years} ${pluralRu(years, "год", "года", "лет")} назад`;
+}
+
 /// Короткий sha1 для отображения (первые 10 символов).
 export function shortSha(sha1: string): string {
   return sha1.slice(0, 10);

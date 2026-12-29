@@ -5,6 +5,7 @@
 
 import type {
   Account,
+  AccountsPageResponse,
   Badge,
   BackupObject,
   BackupStatus,
@@ -49,6 +50,14 @@ import type {
   UsernameHistoryPage,
 } from "./types";
 import { baseName } from "./format";
+import type {
+  AccountSort,
+  ActivityFilter,
+  RoleFilter,
+  SortDirection,
+  StatusFilter,
+  TelegramFilter,
+} from "./accountFilters";
 
 const TOKEN_KEY = "admin_token";
 
@@ -499,6 +508,36 @@ export const api = {
 
   listAccounts(): Promise<Account[]> {
     return request("GET", "/api/accounts");
+  },
+
+  /** Серверная страница аккаунтов: поиск, фильтры, сортировка, пагинация. */
+  getAccountsPage(params: {
+    q?: string;
+    role?: RoleFilter;
+    status?: StatusFilter;
+    telegram?: TelegramFilter;
+    activity?: ActivityFilter;
+    sort: AccountSort;
+    dir: SortDirection;
+    limit: number;
+    offset: number;
+  }): Promise<AccountsPageResponse> {
+    const qs = new URLSearchParams();
+    if (params.q?.trim()) qs.set("q", params.q.trim());
+    if (params.role && params.role !== "all") qs.set("role", params.role);
+    if (params.status && params.status !== "all") qs.set("status", params.status);
+    if (params.telegram && params.telegram !== "all") qs.set("telegram", params.telegram);
+    if (params.activity && params.activity !== "all") qs.set("activity", params.activity);
+    qs.set("sort", params.sort);
+    qs.set("dir", params.dir);
+    qs.set("limit", String(params.limit));
+    qs.set("offset", String(params.offset));
+    return request("GET", `/api/accounts/page?${qs.toString()}`);
+  },
+
+  /** Пакетная статистика по UUID одним запросом (ключи — UUID без дефисов). */
+  getAccountsStats(uuids: string[]): Promise<Record<string, PlayerStats>> {
+    return request("POST", "/api/accounts/stats", { uuids });
   },
 
   getServerTelemetry(): Promise<ServerTelemetry> {

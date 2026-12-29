@@ -662,6 +662,9 @@ label {
     .accounts-filter-panel {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+    .accounts-filter-panel .accounts-sort-control {
+        grid-column: span 2;
+    }
 }
 
 .account-stats-warning {
@@ -724,9 +727,185 @@ label {
     white-space: nowrap;
 }
 
+.accounts-view .account-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 28px;
+    margin: 0;
+    padding: 4px var(--space-2);
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+.accounts-view .account-sort-btn:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--panel-2);
+    color: var(--text);
+}
+
+.accounts-view .account-sort-btn:active:not(:disabled) {
+    transform: none;
+}
+
+.accounts-view .account-sort-btn:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.accounts-view .account-sort-btn.is-active {
+    color: var(--text);
+}
+
 .accounts-view .account-sort-mark {
-    margin-left: var(--space-1);
+    color: var(--faint);
+}
+
+.accounts-view .account-sort-btn.is-active .account-sort-mark {
     color: var(--accent);
+}
+
+.accounts-view .accounts-sort-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2);
+    align-items: end;
+    min-width: 0;
+}
+
+.accounts-view .accounts-sort-dir-btn {
+    width: var(--control-h);
+    min-width: var(--control-h);
+    padding: 0;
+    justify-content: center;
+    font-size: var(--fs-md);
+}
+
+.accounts-view .search-hit {
+    padding: 0;
+    border-radius: 2px;
+    background: var(--accent-soft);
+    color: inherit;
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.accounts-view .accounts-summary-updated {
+    margin-left: auto;
+    color: var(--faint);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+}
+
+.accounts-view .accounts-pager {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-2) var(--space-1);
+}
+
+.accounts-view .accounts-pager-status {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.accounts-view .account-skeleton-row {
+    pointer-events: none;
+}
+
+.accounts-view .account-skeleton-row:hover {
+    background: transparent;
+}
+
+.accounts-view .skeleton-avatar {
+    background: linear-gradient(
+        90deg,
+        var(--panel-2) 25%,
+        var(--border) 50%,
+        var(--panel-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: skin-shimmer 1.2s ease-in-out infinite;
+}
+
+.accounts-view .skeleton-bar {
+    display: inline-block;
+    height: 12px;
+    max-width: 100%;
+    border-radius: var(--radius-xs);
+    background: linear-gradient(
+        90deg,
+        var(--panel-2) 25%,
+        var(--border) 50%,
+        var(--panel-2) 75%
+    );
+    background-size: 200% 100%;
+    animation: skin-shimmer 1.2s ease-in-out infinite;
+}
+
+.accounts-view .skeleton-bar--name {
+    width: 140px;
+    flex: 0 1 140px;
+}
+
+.accounts-view .skeleton-bar--uuid {
+    width: 220px;
+}
+
+.accounts-view .skeleton-bar--short {
+    width: 56px;
+}
+
+.accounts-view .skeleton-bar--medium {
+    width: 120px;
+}
+
+/* Мобильные правила идут после базовых: при той же специфичности
+   они должны перекрывать .accounts-pager/.accounts-sort-dir-btn. */
+@media (max-width: 640px) {
+    .accounts-view .accounts-sort-control {
+        grid-column: 1 / -1;
+    }
+    .accounts-view .accounts-sort-dir-btn {
+        width: var(--touch-h);
+        min-width: var(--touch-h);
+        min-height: var(--touch-h);
+        height: var(--touch-h);
+    }
+    .accounts-view .accounts-summary-updated {
+        flex: 1 0 100%;
+        margin-left: 0;
+        white-space: normal;
+    }
+    .accounts-view .accounts-pager {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .accounts-view .accounts-pager-status {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+    .accounts-view .accounts-pager button {
+        grid-row: 2;
+        min-height: var(--touch-h);
+        padding-inline: var(--space-2);
+    }
+    .accounts-view .accounts-pager button:first-child {
+        grid-column: 1;
+    }
+    .accounts-view .accounts-pager button:last-child {
+        grid-column: 2;
+    }
+    .accounts-view .account-skeleton-row td[data-label]::before {
+        content: none;
+    }
 }
 
 .accounts-view .account-open-link {

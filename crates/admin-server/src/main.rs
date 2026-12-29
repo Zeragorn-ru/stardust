@@ -542,6 +542,8 @@ async fn main() {
                 .layer(DefaultBodyLimit::max(MAX_FILE_CONTENT_BODY_BYTES)),
         )
         .route("/api/accounts", get(list_accounts))
+        .route("/api/accounts/page", get(accounts_page))
+        .route("/api/accounts/stats", post(accounts_stats_batch))
         .route(
             "/api/accounts/:uuid",
             axum::routing::patch(update_account).delete(delete_account_admin),
@@ -5621,6 +5623,225 @@ async fn list_accounts(
     Ok(Json(accounts.into_iter().map(AccountDto::from).collect()))
 }
 
+const ACCOUNTS_PAGE_DEFAULT_LIMIT: i64 = 50;
+const ACCOUNTS_PAGE_MAX_LIMIT: i64 = 200;
+const MAX_ACCOUNTS_STATS_BATCH: usize = 1000;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountsPageQuery {
+    q: Option<String>,
+    role: Option<String>,
+    status: Option<String>,
+    telegram: Option<String>,
+    activity: Option<String>,
+    sort: Option<String>,
+    dir: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+fn parse_accounts_page_query(
+    query: &AccountsPageQuery,
+) -> Result<store::AccountPageRequest, ApiError> {
+    let query_text = query.q.as_deref().unwrap_or("").trim().to_string();
+
+    let admin_only = match query.role.as_deref() {
+        None | Some("all") => None,
+        Some("admin") => Some(true),
+        Some("user") => Some(false),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректный фильтр role",
+            ));
+        }
+    };
+    let banned_only = match query.status.as_deref() {
+        None | Some("all") => None,
+        Some("active") => Some(false),
+        Some("banned") => Some(true),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректный фильтр status",
+            ));
+        }
+    };
+    let telegram_linked_only = match query.telegram.as_deref() {
+        None | Some("all") => None,
+        Some("linked") => Some(true),
+        Some("unlinked") => Some(false),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректный фильтр telegram",
+            ));
+        }
+    };
+    let joined_only = match query.activity.as_deref() {
+        None | Some("all") => None,
+        Some("joined") => Some(true),
+        Some("never") => Some(false),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректный фильтр activity",
+            ));
+        }
+    };
+    let sort = match query.sort.as_deref() {
+        None | Some("username") => store::AccountSortField::Username,
+        Some("role") => store::AccountSortField::Role,
+        Some("playtime") => store::AccountSortField::Playtime,
+        Some("lastJoined") => store::AccountSortField::LastJoined,
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректная сортировка",
+            ));
+        }
+    };
+    let default_dir = match sort {
+        store::AccountSortField::Username => store::SortDirection::Asc,
+        _ => store::SortDirection::Desc,
+    };
+    let dir = match query.dir.as_deref() {
+        None => default_dir,
+        Some("asc") => store::SortDirection::Asc,
+        Some("desc") => store::SortDirection::Desc,
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректное направление сортировки",
+            ));
+        }
+    };
+    let limit = match query.limit {
+        None => ACCOUNTS_PAGE_DEFAULT_LIMIT,
+        Some(value) if (1..=ACCOUNTS_PAGE_MAX_LIMIT).contains(&value) => value,
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                format!("limit должен быть от 1 до {ACCOUNTS_PAGE_MAX_LIMIT}"),
+            ));
+        }
+    };
+    let offset = match query.offset {
+        None => 0,
+        Some(value) if value >= 0 => value,
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "offset не может быть отрицательным",
+            ));
+        }
+    };
+
+    Ok(store::AccountPageRequest {
+        query: query_text,
+        admin_only,
+        banned_only,
+        telegram_linked_only,
+        joined_only,
+        sort,
+        dir,
+        limit,
+        offset,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountsPageResponse {
+    items: Vec<AccountDto>,
+    total: i64,
+    total_accounts: i64,
+    admin_count: i64,
+    telegram_count: i64,
+    banned_count: i64,
+}
+
+/// `GET /api/accounts/page` — серверный поиск, фильтры, сортировка и
+/// пагинация списка аккаунтов для веб-админки.
+async fn accounts_page(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<AccountsPageQuery>,
+) -> Result<Json<AccountsPageResponse>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let request = parse_accounts_page_query(&query)?;
+    let page = state
+        .store
+        .accounts_page(request)
+        .await
+        .map_err(map_store)?;
+    Ok(Json(AccountsPageResponse {
+        items: page.items.into_iter().map(AccountDto::from).collect(),
+        total: page.total,
+        total_accounts: page.total_accounts,
+        admin_count: page.admin_count,
+        telegram_count: page.telegram_count,
+        banned_count: page.banned_count,
+    }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountsStatsBatchRequest {
+    uuids: Vec<String>,
+}
+
+fn normalize_stats_uuids(raw: Vec<String>) -> Result<Vec<String>, ApiError> {
+    if raw.len() > MAX_ACCOUNTS_STATS_BATCH {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            format!("Слишком много UUID: максимум {MAX_ACCOUNTS_STATS_BATCH}"),
+        ));
+    }
+    let mut uuids = Vec::with_capacity(raw.len());
+    for raw_uuid in raw {
+        let normalized = raw_uuid.replace('-', "").to_lowercase();
+        if normalized.len() != 32 || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Некорректный UUID в списке",
+            ));
+        }
+        uuids.push(normalized);
+    }
+    uuids.sort_unstable();
+    uuids.dedup();
+    Ok(uuids)
+}
+
+/// `POST /api/accounts/stats` — пакетная статистика (время игры и последний
+/// вход) для набора UUID одним запросом к БД.
+async fn accounts_stats_batch(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(req): Json<AccountsStatsBatchRequest>,
+) -> Result<Json<std::collections::BTreeMap<String, protocol::PlayerStats>>, ApiError> {
+    require_admin(&state, &headers).await?;
+    let uuids = normalize_stats_uuids(req.uuids)?;
+    let rows = state
+        .store
+        .playtime_batch(&uuids)
+        .await
+        .map_err(map_store)?;
+    let mut out = std::collections::BTreeMap::new();
+    for (uuid, (playtime_seconds, last_joined_at)) in rows {
+        out.insert(
+            uuid,
+            protocol::PlayerStats {
+                playtime_seconds,
+                last_joined_at: last_joined_at.map(|t| t.format(&Rfc3339).unwrap_or_default()),
+            },
+        );
+    }
+    Ok(Json(out))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateAccountRequest {
@@ -8181,6 +8402,182 @@ fn map_store(e: store::StoreError) -> ApiError {
 #[cfg(test)]
 mod tests {
     use crate::{is_valid_username, render_face};
+
+    fn accounts_page_query() -> super::AccountsPageQuery {
+        super::AccountsPageQuery {
+            q: None,
+            role: None,
+            status: None,
+            telegram: None,
+            activity: None,
+            sort: None,
+            dir: None,
+            limit: None,
+            offset: None,
+        }
+    }
+
+    #[test]
+    fn accounts_page_query_defaults() {
+        let req = super::parse_accounts_page_query(&accounts_page_query()).unwrap();
+        assert_eq!(req.query, "");
+        assert_eq!(req.admin_only, None);
+        assert_eq!(req.banned_only, None);
+        assert_eq!(req.telegram_linked_only, None);
+        assert_eq!(req.joined_only, None);
+        assert_eq!(req.sort, store::AccountSortField::Username);
+        assert_eq!(req.dir, store::SortDirection::Asc);
+        assert_eq!(req.limit, 50);
+        assert_eq!(req.offset, 0);
+    }
+
+    #[test]
+    fn accounts_page_query_maps_filters_and_sorting() {
+        let query = super::AccountsPageQuery {
+            q: Some("  AbC ".to_string()),
+            role: Some("admin".to_string()),
+            status: Some("banned".to_string()),
+            telegram: Some("unlinked".to_string()),
+            activity: Some("never".to_string()),
+            sort: Some("lastJoined".to_string()),
+            dir: None,
+            limit: Some(200),
+            offset: Some(50),
+        };
+        let req = super::parse_accounts_page_query(&query).unwrap();
+        assert_eq!(req.query, "AbC");
+        assert_eq!(req.admin_only, Some(true));
+        assert_eq!(req.banned_only, Some(true));
+        assert_eq!(req.telegram_linked_only, Some(false));
+        assert_eq!(req.joined_only, Some(false));
+        assert_eq!(req.sort, store::AccountSortField::LastJoined);
+        assert_eq!(req.dir, store::SortDirection::Desc);
+        assert_eq!(req.limit, 200);
+        assert_eq!(req.offset, 50);
+    }
+
+    #[test]
+    fn accounts_page_query_default_sort_directions() {
+        let cases = [
+            (
+                "username",
+                store::AccountSortField::Username,
+                store::SortDirection::Asc,
+            ),
+            (
+                "role",
+                store::AccountSortField::Role,
+                store::SortDirection::Desc,
+            ),
+            (
+                "playtime",
+                store::AccountSortField::Playtime,
+                store::SortDirection::Desc,
+            ),
+            (
+                "lastJoined",
+                store::AccountSortField::LastJoined,
+                store::SortDirection::Desc,
+            ),
+        ];
+        for (raw, sort, dir) in cases {
+            let mut query = accounts_page_query();
+            query.sort = Some(raw.to_string());
+            let req = super::parse_accounts_page_query(&query).unwrap();
+            assert_eq!(req.sort, sort);
+            assert_eq!(req.dir, dir);
+        }
+    }
+
+    #[test]
+    fn accounts_page_query_rejects_invalid_values() {
+        let invalid: [(&str, super::AccountsPageQuery); 8] = [
+            ("role", {
+                let mut q = accounts_page_query();
+                q.role = Some("owner".into());
+                q
+            }),
+            ("status", {
+                let mut q = accounts_page_query();
+                q.status = Some("expired".into());
+                q
+            }),
+            ("telegram", {
+                let mut q = accounts_page_query();
+                q.telegram = Some("yes".into());
+                q
+            }),
+            ("activity", {
+                let mut q = accounts_page_query();
+                q.activity = Some("online".into());
+                q
+            }),
+            ("sort", {
+                let mut q = accounts_page_query();
+                q.sort = Some("coins".into());
+                q
+            }),
+            ("dir", {
+                let mut q = accounts_page_query();
+                q.dir = Some("up".into());
+                q
+            }),
+            ("limit", {
+                let mut q = accounts_page_query();
+                q.limit = Some(201.into());
+                q
+            }),
+            ("offset", {
+                let mut q = accounts_page_query();
+                q.offset = Some((-1).into());
+                q
+            }),
+        ];
+        for (name, query) in invalid {
+            let err = super::parse_accounts_page_query(&query).unwrap_err();
+            assert_eq!(err.status, super::StatusCode::BAD_REQUEST, "поле {name}");
+        }
+        let mut zero_limit = accounts_page_query();
+        zero_limit.limit = Some(0);
+        assert_eq!(
+            super::parse_accounts_page_query(&zero_limit)
+                .unwrap_err()
+                .status,
+            super::StatusCode::BAD_REQUEST,
+        );
+    }
+
+    #[test]
+    fn normalize_stats_uuids_normalizes_and_dedupes() {
+        let uuids = super::normalize_stats_uuids(vec![
+            "ABCDEF00-1111-2222-3333-444455556666".to_string(),
+            "abcdef00111122223333444455556666".to_string(),
+            "00000000000000000000000000000000".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            uuids,
+            vec![
+                "00000000000000000000000000000000".to_string(),
+                "abcdef00111122223333444455556666".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn normalize_stats_uuids_rejects_bad_input() {
+        assert_eq!(
+            super::normalize_stats_uuids(vec!["not-a-uuid".to_string()])
+                .unwrap_err()
+                .status,
+            super::StatusCode::BAD_REQUEST,
+        );
+        let too_many = vec!["00000000000000000000000000000000".to_string(); 1001];
+        assert_eq!(
+            super::normalize_stats_uuids(too_many).unwrap_err().status,
+            super::StatusCode::BAD_REQUEST,
+        );
+    }
 
     #[test]
     fn maintenance_comment_is_trimmed_and_limited_by_characters() {

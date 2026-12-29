@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   baseName,
   formatPlaytime,
+  formatRelativeTime,
   formatSize,
   normalizeDir,
   parentDir,
   parseDate,
+  pluralRu,
   shortSha,
   slugifyModId,
 } from "./format";
@@ -76,5 +78,50 @@ describe("slugifyModId", () => {
 describe("shortSha", () => {
   it("обрезает до 10 символов", () => {
     expect(shortSha("0123456789abcdef")).toBe("0123456789");
+  });
+});
+
+describe("pluralRu", () => {
+  it("выбирает форму по правилам русского склонения", () => {
+    expect(pluralRu(1, "минуту", "минуты", "минут")).toBe("минуту");
+    expect(pluralRu(2, "минуту", "минуты", "минут")).toBe("минуты");
+    expect(pluralRu(5, "минуту", "минуты", "минут")).toBe("минут");
+    expect(pluralRu(11, "минуту", "минуты", "минут")).toBe("минут");
+    expect(pluralRu(12, "минуту", "минуты", "минут")).toBe("минут");
+    expect(pluralRu(21, "минуту", "минуты", "минут")).toBe("минуту");
+    expect(pluralRu(22, "минуту", "минуты", "минут")).toBe("минуты");
+  });
+});
+
+describe("formatRelativeTime", () => {
+  const now = Date.parse("2026-12-29T12:00:00Z");
+
+  it("свежие отметки — «только что»", () => {
+    expect(formatRelativeTime(new Date(now - 5_000).toISOString(), now)).toBe("только что");
+    expect(formatRelativeTime(now + 60_000, now)).toBe("только что");
+  });
+
+  it("минуты, часы и дни", () => {
+    expect(formatRelativeTime(new Date(now - 60_000).toISOString(), now)).toBe("1 минуту назад");
+    expect(formatRelativeTime(new Date(now - 5 * 60_000).toISOString(), now)).toBe("5 минут назад");
+    expect(formatRelativeTime(new Date(now - 2 * 3_600_000).toISOString(), now)).toBe("2 часа назад");
+    expect(formatRelativeTime(new Date(now - 3 * 86_400_000).toISOString(), now)).toBe("3 дня назад");
+  });
+
+  it("месяцы и годы для давних дат", () => {
+    expect(formatRelativeTime(new Date(now - 60 * 86_400_000).toISOString(), now)).toBe(
+      "2 месяца назад",
+    );
+    expect(formatRelativeTime(new Date(now - 400 * 86_400_000).toISOString(), now)).toBe(
+      "1 год назад",
+    );
+    expect(formatRelativeTime(new Date(now - 2 * 365 * 86_400_000).toISOString(), now)).toBe(
+      "2 года назад",
+    );
+  });
+
+  it("мусорная дата — прочерк", () => {
+    expect(formatRelativeTime("не дата", now)).toBe("—");
+    expect(formatRelativeTime(Number.NaN, now)).toBe("—");
   });
 });
