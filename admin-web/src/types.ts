@@ -184,6 +184,12 @@ export interface BackupStatus {
   status?: "idle" | "running" | "success" | "error" | string;
   message?: string | null;
   error?: string | null;
+  /** Поля backup::Status из admin-server. */
+  lastStartedAt?: string | null;
+  lastFinishedAt?: string | null;
+  /** Был ли последний архив зашифрован; null — бэкапов ещё не было. */
+  encrypted?: boolean | null;
+  /** Старые алиасы: оставлены как фоллбэк. */
   startedAt?: string | null;
   finishedAt?: string | null;
   lastRunAt?: string | null;

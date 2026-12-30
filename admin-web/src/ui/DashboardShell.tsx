@@ -161,7 +161,6 @@ function shellHeading(pathname: string): { title: string; subtitle?: string } {
   if (pathname === "/" || pathname.startsWith("/dashboard")) {
     return {
       title: "Дашборд",
-      subtitle: "Состояние сервера, игроков, сборок и инфраструктуры на одном экране.",
     };
   }
   if (pathname.startsWith("/events")) {

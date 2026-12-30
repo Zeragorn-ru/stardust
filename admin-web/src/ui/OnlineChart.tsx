@@ -28,9 +28,9 @@ function validValue(value: number) {
   return Number.isFinite(value) && value >= 0;
 }
 
-export function OnlineChart({ samples, hours }: { samples: ServerTelemetrySample[]; hours: 3 | 24 }) {
+export function OnlineChart({ samples, hours, now = Date.now() }: { samples: ServerTelemetrySample[]; hours: 3 | 24; now?: number }) {
   const { start, end, rows } = useMemo(() => {
-    const end = Date.now();
+    const end = now;
     const start = end - hours * HOUR_MS;
     const byTime = new Map<number, ChartSample["values"]>();
     for (const { recordedAt, onlineCount, mspt } of samples) {
@@ -43,9 +43,10 @@ export function OnlineChart({ samples, hours }: { samples: ServerTelemetrySample
     }
     const rows = Array.from(byTime, ([t, values]) => ({ t, values })).sort((a, b) => a.t - b.t);
     return { start, end, rows };
-  }, [hours, samples]);
+  }, [hours, samples, now]);
 
   return <Chart samples={rows} series={series} start={start} end={end} maxGapMs={MAX_SAMPLE_GAP_MS}
+    compact
     height={hours === 3 ? 184 : 220}
     ariaLabel={`Онлайн и MSPT за последние ${hours === 3 ? "3 часа" : "24 часа"}`} />;
 }
