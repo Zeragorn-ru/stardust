@@ -32,173 +32,6 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.m-telemetry-summary {
-    padding: var(--space-4) var(--space-3);
-}
-
-.m-telemetry-performance {
-    display: grid;
-    grid-template-columns: 1fr 1px 1fr;
-    gap: var(--space-3);
-    padding: var(--space-3);
-}
-
-.m-telemetry-performance-block {
-    min-width: 0;
-}
-
-.m-telemetry-performance-divider {
-    width: 1px;
-    min-height: 58px;
-    background: var(--border);
-    opacity: .9;
-}
-
-.m-telemetry-performance-values,
-.m-telemetry-performance-labels {
-    display: flex;
-    justify-content: space-around;
-    gap: var(--space-2);
-}
-
-.m-telemetry-performance-values {
-    margin-top: var(--space-1);
-    color: var(--ok);
-}
-
-.m-telemetry-performance-values--blue {
-    color: var(--info);
-}
-
-.m-telemetry-performance-values strong {
-    font-size: var(--fs-xl);
-}
-
-.m-telemetry-performance-labels {
-    color: var(--faint);
-    font-size: var(--fs-micro);
-}
-
-.m-telemetry-summary-head {
-    display: grid;
-    grid-template-columns: minmax(0, .9fr) 1px minmax(0, 1.4fr);
-    gap: var(--space-4);
-    align-items: stretch;
-}
-
-.m-telemetry-online {
-    display: flex;
-    justify-content: space-around;
-    gap: var(--space-3);
-}
-
-.m-telemetry-players {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
-    gap: var(--space-1) var(--space-3);
-    max-height: 92px;
-    overflow-y: auto;
-    padding-right: var(--space-1);
-    scrollbar-width: thin;
-}
-
-.m-telemetry-players span {
-    overflow: hidden;
-    color: var(--text);
-    font-size: var(--fs-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.m-telemetry-online-metric {
-    min-width: 0;
-    text-align: center;
-}
-
-.m-telemetry-online-metric span,
-.m-telemetry-online-metric small,
-.m-telemetry-label {
-    display: block;
-    color: var(--muted);
-    font-size: var(--fs-micro);
-    letter-spacing: .08em;
-    text-transform: uppercase;
-}
-
-.m-telemetry-online-metric strong {
-    display: block;
-    margin-top: var(--space-1);
-    color: var(--accent);
-    font-size: var(--fs-metric);
-    line-height: 1;
-}
-
-.m-telemetry-online-metric small {
-    margin-top: var(--space-1);
-    color: var(--faint);
-    letter-spacing: 0;
-    text-transform: none;
-}
-
-.m-telemetry-divider {
-    width: 1px;
-    background: var(--border);
-}
-
-.m-telemetry-events {
-    display: grid;
-    gap: var(--space-2);
-    min-width: 0;
-}
-
-.m-telemetry-event {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-}
-
-.m-telemetry-event strong {
-    overflow: hidden;
-    color: var(--text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.m-telemetry-event time {
-    margin-left: auto;
-    color: var(--faint);
-    white-space: nowrap;
-}
-
-.m-telemetry-chart {
-    margin-top: var(--space-3);
-}
-
-.m-telemetry-chart-wrap {
-    overflow: hidden;
-}
-
-/* Чарт мобильного обзора на общих классах .telemetry-chart-wrap/.telemetry-chart
-   (план 3.1): десктопные min-width/высоту перекрываем под узкий экран,
-   инлайн-стили удалены из MobileOverview. */
-.m-telemetry-chart-wrap .telemetry-chart-wrap {
-    padding: 0 var(--space-2) var(--space-2);
-}
-
-.m-telemetry-chart-wrap .telemetry-chart {
-    min-width: 0;
-    height: 120px;
-    cursor: default;
-}
-
-.m-telemetry-chart-wrap .telemetry-axis {
-    font-size: var(--fs-micro);
-}
-
 /* Пустые состояния (LoadPanel/ErrorPanel) и StaleBanner в мобильном
    обзоре: тап-цель 44px и карточный ритм экрана, как у остальных
    m-section-card (общие стили живут в styles.css). */
@@ -210,18 +43,6 @@
 .m-screen.m-overview .empty-state-panel button,
 .m-screen.m-overview .logs-stale button {
     min-height: var(--touch-h);
-}
-
-@media (max-width: 520px) {
-    .m-telemetry-summary-head {
-        grid-template-columns: 1fr;
-        gap: var(--space-3);
-    }
-
-    .m-telemetry-divider {
-        width: 100%;
-        height: 1px;
-    }
 }
 
 .m-shell-head {
@@ -544,73 +365,13 @@
     font-weight: 850;
 }
 
-.m-service-row,
-.m-wide-action {
-    justify-content: flex-start;
-    text-align: left;
-}
-
-.m-service-row svg:last-child {
-    flex: none;
-}
-
-.m-hero-card,
 .m-section-card {
+    padding: var(--space-4);
+    margin-bottom: var(--space-4);
     border: 1px solid var(--hairline);
     border-radius: var(--radius-lg);
     background: var(--surface-card);
     box-shadow: var(--shadow-md);
-}
-
-.m-hero-card {
-    padding: var(--space-6);
-    margin-bottom: var(--space-4);
-}
-
-.m-hero-card--overview {
-    position: relative;
-    overflow: hidden;
-    background:
-        radial-gradient(circle at 82% 12%, rgba(0, 220, 130, 0.16), transparent 13rem),
-        radial-gradient(circle at 16% 100%, rgba(0, 193, 106, 0.12), transparent 12rem),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.052), rgba(255, 255, 255, 0.02));
-}
-
-.m-hero-card h1 {
-    margin: 0;
-    font-size: var(--fs-hero);
-    letter-spacing: -0.06em;
-}
-
-.m-hero-card p {
-    margin: var(--space-3) 0 0;
-    color: var(--muted);
-    line-height: 1.55;
-}
-
-.m-hero-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    margin-top: var(--space-4);
-}
-
-.m-hero-pills span {
-    min-height: 30px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-pill);
-    background: var(--surface-raised);
-    color: var(--text);
-    font-size: var(--fs-sm);
-    font-weight: 750;
-}
-
-.m-section-card {
-    padding: var(--space-4);
-    margin-bottom: var(--space-4);
 }
 
 .m-section-head {
@@ -631,94 +392,6 @@
     text-decoration: none;
     font-weight: 800;
     font-size: var(--fs-md);
-}
-
-.m-service-row,
-.m-wide-action {
-    width: 100%;
-    min-height: 62px;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg);
-    color: var(--text);
-    background: var(--surface);
-    text-decoration: none;
-    transition: transform var(--ease), border-color var(--ease), background var(--ease), box-shadow var(--ease);
-}
-
-.m-service-row:active,
-.m-wide-action:active,
-.m-journey-card:active {
-    transform: scale(0.96);
-}
-
-.m-wide-action + .m-wide-action {
-    margin-top: var(--space-2);
-}
-
-.m-journey-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
-}
-
-.m-journey-card {
-    min-height: 112px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: 1px solid var(--hairline);
-    border-radius: var(--radius-lg);
-    color: var(--text);
-    background: var(--surface);
-    text-align: left;
-    transition: transform var(--ease), border-color var(--ease), background var(--ease), box-shadow var(--ease);
-}
-
-.m-journey-card strong {
-    font-size: var(--fs-lg);
-}
-
-.m-journey-card small {
-    color: var(--muted);
-    line-height: 1.45;
-}
-
-.m-row-icon {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius);
-    color: var(--accent);
-    background: var(--accent-tint);
-}
-
-.m-row-main {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    text-align: left;
-}
-
-.m-row-main strong,
-.m-row-main small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.m-row-main small {
-    color: var(--muted);
 }
 
 /* --- Список сборок: карточки --- */
@@ -1994,10 +1667,6 @@
     }
 
 
-    .m-journey-grid {
-        grid-template-columns: 1fr;
-    }
-
     .m-card-actions button.icon-only {
         display: none;
     }
@@ -2631,32 +2300,39 @@
     display: none;
 }
 
-/* ─── Быстрые действия мобильного обзора ──────────── */
-.m-quick-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 16px 0;
-}
-.m-quick-btn {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-    background: var(--panel-2);
-    border-radius: var(--radius);
-    border: 1px solid var(--border);
-    color: var(--text);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background var(--ease), border-color var(--ease);
-}
-.m-quick-btn:hover, .m-quick-btn:active { background: var(--panel-3); border-color: var(--border-strong); }
-.m-quick-btn-label { flex: 1; }
-.m-quick-btn-chevron { color: var(--muted); }
-
 /* Кнопка удаления на мобильных деталях сборки: отдельный блок внизу,
    не слипается с остальными вторичными действиями. */
 .m-detail-delete-row {
     margin-top: var(--space-4);
 }
+
+/* Обзор: один вертикальный ритм для общих секций и MaintenanceCard.
+   Не меняем отступы карточек в остальных мобильных разделах. */
+.m-screen.m-overview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.m-overview > .m-section-card,
+.m-overview > .kit-card {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.m-overview > .kit-card {
+    padding: var(--space-4);
+    border-color: var(--hairline);
+    border-radius: var(--radius-lg);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-md);
+}
+
+.m-overview .dash-toolbar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.m-overview .kit-card-head > div:first-child { min-width: 0; }
+.m-overview .kit-card-title { font-size: var(--fs-xl); }
+.m-overview .kit-card-subtitle { display: block; margin-top: var(--space-1); }

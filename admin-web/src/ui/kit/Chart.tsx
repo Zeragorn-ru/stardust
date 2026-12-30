@@ -27,6 +27,8 @@ export interface ChartProps {
   maxGapMs: number;
   height?: number;
   ariaLabel: string;
+  /** Компактный дашборд: описание шкал и порогов остаётся для скринридера. */
+  compact?: boolean;
 }
 
 const HOUR_MS = 3_600_000;
@@ -84,7 +86,7 @@ function linePath(points: PlotPoint[], smooth?: boolean) {
   }).join("");
 }
 
-export function Chart({ samples, series, start, end, maxGapMs, height = 204, ariaLabel }: ChartProps) {
+export function Chart({ samples, series, start, end, maxGapMs, height = 204, ariaLabel, compact = false }: ChartProps) {
   const plotRef = useRef<HTMLDivElement>(null);
   const touch = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
   const hintId = useId();
@@ -210,7 +212,7 @@ export function Chart({ samples, series, start, end, maxGapMs, height = 204, ari
   const thresholds = series.flatMap(({ thresholds }) => thresholds ?? []);
   return (
     <div className="kit-chart">
-      <ul className="kit-chart-legend" aria-label="Шкалы графика: первая слева, вторая справа">
+      <ul className={compact ? "kit-chart-visually-hidden" : "kit-chart-legend"} aria-label="Шкалы графика: первая слева, вторая справа">
         {series.map(({ key, label, unit, tone }) => (
           <li key={key} className={`kit-chart-series--${tone}`}>
             <span className="kit-chart-swatch" aria-hidden="true" />
@@ -311,7 +313,7 @@ export function Chart({ samples, series, start, end, maxGapMs, height = 204, ari
         ) : <span className="kit-chart-prompt">Выберите точку на графике</span>}
       </div>
       {thresholds.length > 0 && (
-        <p className="kit-chart-hint">Пунктиры: {thresholds.map(({ label }) => label).join(" · ")}.</p>
+        <p className={compact ? "kit-chart-visually-hidden" : "kit-chart-hint"}>Пунктиры: {thresholds.map(({ label }) => label).join(" · ")}.</p>
       )}
       <p className="kit-chart-hint" id={hintId}>Наведите курсор, коснитесь графика или используйте стрелки. Разрыв линии означает, что замеров нет.</p>
       <ChartTable samples={samples} series={series} ariaLabel={ariaLabel} />

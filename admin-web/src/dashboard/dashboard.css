@@ -1,0 +1,827 @@
+/* Стили общих секций дашборда (dashboard/sections.tsx).
+   Один набор классов работает и в десктопном шелле (kit-токены), и в
+   мобильном (m-section-card + mobile-токены). Без декоративных градиентов,
+   акцент — только на ссылках и активных состояниях. */
+
+.dash-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Основная сетка десктопа: события и аккаунты шире, платформа и
+   интеграции — в узкой правой колонке. На узких экранах колонки
+   складываются в одну. */
+.dash-grid-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.dash-grid-primary,
+.dash-grid-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .dash-grid-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.dash-toolbar-meta {
+  color: var(--kit-muted);
+  font-size: var(--fs-sm);
+}
+
+.dash-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dash-toolbar--mobile {
+  padding: 0 var(--space-1);
+}
+
+.dash-toolbar--mobile .dash-toolbar-meta {
+  color: var(--muted);
+}
+
+.dash-toolbar--mobile .dash-refresh {
+  min-height: var(--touch-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dash-toolbar--mobile .dash-refresh:disabled {
+  opacity: 0.6;
+}
+
+/* ── Заголовок карточки на мобильном ─────────────────────── */
+
+.dash-card-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.dash-card-head > div:first-child {
+  min-width: 0;
+}
+
+.dash-card-sub {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.dash-card-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.dash-card-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-1);
+}
+
+.dash-card.m-section-card .dash-card-foot .m-text-link {
+  padding-right: 0;
+}
+
+.dash-error {
+  margin-bottom: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--kit-bad);
+  border-radius: var(--radius-sm);
+  background: var(--kit-bad-soft);
+  color: var(--kit-bad);
+  font-size: var(--fs-sm);
+}
+
+.dash-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.dash-empty,
+.dash-note {
+  margin: 0;
+  color: var(--kit-muted);
+  font-size: var(--fs-sm);
+}
+
+.dash-card.m-section-card .dash-empty,
+.dash-card.m-section-card .dash-note {
+  color: var(--muted);
+}
+
+/* ── Плитки метрик ────────────────────────────────────────── */
+
+.dash-stats {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dash-stats--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dash-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--kit-surface-2);
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+/* В мобильном шелле плитка-ссылка — <button>: сбрасываем глобальную
+   кнопочную рамку/центрирование, оставляя вид плитки. */
+.dash-card.m-section-card .dash-stat--link {
+  font: inherit;
+  cursor: pointer;
+}
+
+.dash-stat--link {
+  transition: border-color var(--ease), background var(--ease);
+}
+
+.dash-stat--link:hover {
+  border-color: var(--kit-ok);
+  background: var(--kit-surface);
+}
+
+.dash-stat--link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 220, 130, 0.45);
+}
+
+.dash-stat-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-metric);
+  line-height: 1.1;
+  color: var(--kit-text);
+  overflow-wrap: anywhere;
+}
+
+.dash-stat--hero .dash-stat-value {
+  font-size: 34px;
+}
+
+.dash-stat-label {
+  color: var(--kit-muted);
+  font-size: var(--fs-sm);
+}
+
+.dash-stat-hint {
+  margin-top: 2px;
+  color: var(--kit-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.dash-stat--ok .dash-stat-value { color: var(--kit-ok); }
+.dash-stat--warn .dash-stat-value { color: var(--kit-warn); }
+.dash-stat--bad .dash-stat-value { color: var(--kit-bad); }
+
+/* Онлайн — горизонтальная карточка; TPS/MSPT — три равноценных периода. */
+.dash-server-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.dash-server-performance { display: contents; }
+
+.dash-online {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-5);
+  row-gap: var(--space-2);
+  align-items: center;
+}
+
+.dash-online-main {
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-online-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.dash-online-kpis > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dash-online-kpis strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-lg);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.dash-online-kpis small,
+.dash-performance-cell small {
+  color: var(--kit-muted);
+  font-size: var(--fs-xs);
+}
+
+.dash-online-players {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.dash-performance {
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+}
+
+.dash-performance-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  flex: 1;
+}
+
+.dash-performance-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.dash-performance-cell .dash-stat-value {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.dash-performance-cell small { white-space: nowrap; }
+
+/* ── Блоки внутри карточки ────────────────────────────────── */
+
+.dash-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: var(--space-4);
+}
+
+.dash-subhead {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--kit-text);
+}
+
+.dash-card.m-section-card .dash-subhead {
+  color: var(--text);
+}
+
+/* ── Пиллы состояний ──────────────────────────────────────── */
+
+.dash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 2px 10px;
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-pill);
+  background: var(--kit-surface-2);
+  color: var(--kit-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.dash-pill-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--kit-muted);
+}
+
+.dash-pill--ok {
+  border-color: var(--kit-ok);
+  background: var(--kit-ok-soft);
+  color: var(--kit-ok);
+}
+
+.dash-pill--ok .dash-pill-dot { background: var(--kit-ok); }
+
+.dash-pill--warn {
+  border-color: var(--kit-warn);
+  background: var(--warn-soft);
+  color: var(--kit-warn);
+}
+
+.dash-pill--warn .dash-pill-dot { background: var(--kit-warn); }
+
+.dash-pill--bad {
+  border-color: var(--kit-bad);
+  background: var(--kit-bad-soft);
+  color: var(--kit-bad);
+}
+
+.dash-pill--bad .dash-pill-dot { background: var(--kit-bad); }
+
+/* ── Строки-ссылки (платформа, интеграции) ────────────────── */
+
+.dash-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dash-row {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-sm);
+  background: var(--kit-surface-2);
+  color: var(--kit-text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  text-decoration: none;
+}
+
+.dash-row--link {
+  transition: border-color var(--ease), background var(--ease);
+}
+
+.dash-row--link:hover {
+  border-color: var(--kit-ok);
+}
+
+.dash-row--link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 220, 130, 0.45);
+}
+
+.dash-row-label {
+  flex: 0 1 auto;
+  max-width: 100%;
+  color: var(--kit-muted);
+}
+
+.dash-row-value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  text-align: right;
+  color: var(--kit-text);
+}
+
+.dash-row-value > svg {
+  flex: none;
+  color: var(--kit-muted);
+}
+
+.dash-row-main {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-row-sub {
+  color: var(--kit-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-card.m-section-card .dash-row {
+  border-color: var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-card.m-section-card .dash-row-label,
+.dash-card.m-section-card .dash-row-sub,
+.dash-card.m-section-card .dash-row-value > svg {
+  color: var(--muted);
+}
+
+/* ── Счётчики событий ─────────────────────────────────────── */
+
+.dash-counters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.dash-counter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--kit-line);
+  border-radius: var(--radius-sm);
+  background: var(--kit-surface-2);
+  color: var(--kit-text);
+  text-align: left;
+  text-decoration: none;
+  transition: border-color var(--ease);
+}
+
+.dash-card.m-section-card button.dash-counter--link {
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-counter--link:hover {
+  border-color: var(--kit-ok);
+}
+
+.dash-counter--link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 220, 130, 0.45);
+}
+
+.dash-counter-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.dash-counter-label {
+  color: var(--kit-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+}
+
+.dash-counter--bad .dash-counter-value { color: var(--kit-bad); }
+.dash-counter--warn .dash-counter-value { color: var(--kit-warn); }
+
+.dash-card.m-section-card .dash-counter {
+  border-color: var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-card.m-section-card .dash-counter-label {
+  color: var(--muted);
+}
+
+.dash-card.m-section-card .dash-counter--bad .dash-counter-value { color: var(--danger); }
+.dash-card.m-section-card .dash-counter--warn .dash-counter-value { color: var(--warn); }
+
+/* ── Инциденты ────────────────────────────────────────────── */
+
+.dash-incidents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dash-incident {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--kit-line);
+  border-left: 3px solid var(--kit-muted);
+  border-radius: var(--radius-sm);
+  background: var(--kit-surface-2);
+  color: var(--kit-text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  text-decoration: none;
+  transition: border-color var(--ease);
+}
+
+.dash-card.m-section-card button.dash-incident {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dash-card.m-section-card .dash-incident-summary {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dash-incident:hover {
+  border-color: var(--kit-ok);
+  border-left-color: var(--kit-ok);
+}
+
+.dash-incident:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 220, 130, 0.45);
+}
+
+.dash-incident--bad { border-left-color: var(--kit-bad); }
+.dash-incident--warn { border-left-color: var(--kit-warn); }
+.dash-incident--ok { border-left-color: var(--kit-ok); }
+
+.dash-incident-type {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dash-incident--bad .dash-incident-type { color: var(--kit-bad); }
+.dash-incident--warn .dash-incident-type { color: var(--kit-warn); }
+
+.dash-incident-time {
+  color: var(--kit-muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-incident-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-card.m-section-card .dash-incident {
+  border-color: var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-card.m-section-card .dash-incident--bad { border-left-color: var(--danger); }
+.dash-card.m-section-card .dash-incident--warn { border-left-color: var(--warn); }
+.dash-card.m-section-card .dash-incident--ok { border-left-color: var(--accent); }
+
+.dash-card.m-section-card .dash-incident-time {
+  color: var(--muted);
+}
+
+/* Ссылки мобильного шелла — <button>: сбрасываем глобальную кнопочную
+   рамку/центрирование, оставляя вид плитки, строки или инцидента. */
+.dash-card.m-section-card button.dash-row--link,
+.dash-card.m-section-card button.dash-stat--link,
+.dash-card.m-section-card button.dash-counter--link,
+.dash-card.m-section-card button.dash-incident {
+  width: 100%;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dash-card.m-section-card button.dash-row--link {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-card.m-section-card button.dash-incident {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--kit-muted);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dash-card.m-section-card button.dash-incident--bad { border-left-color: var(--danger); }
+.dash-card.m-section-card button.dash-incident--warn { border-left-color: var(--warn); }
+.dash-card.m-section-card button.dash-incident--ok { border-left-color: var(--accent); }
+
+.dash-card.m-section-card button.dash-row--link:hover,
+.dash-card.m-section-card button.dash-stat--link:hover,
+.dash-card.m-section-card button.dash-counter--link:hover,
+.dash-card.m-section-card button.dash-incident:hover {
+  border-color: var(--accent-hairline);
+  background: var(--surface-raised);
+}
+
+.dash-card.m-section-card button.dash-incident:hover {
+  border-left-color: var(--accent);
+}
+
+/* ── Мобильные переопределения плиток ─────────────────────── */
+
+.dash-card.m-section-card .dash-stat {
+  padding: var(--space-3);
+  border-color: var(--hairline);
+  background: var(--surface);
+}
+
+.dash-card.m-section-card .dash-stat--link:hover {
+  border-color: var(--accent-hairline);
+  background: var(--surface-raised);
+}
+
+.dash-card.m-section-card .dash-stat-value {
+  font-size: 24px;
+  color: var(--text);
+}
+
+.dash-card.m-section-card .dash-stat--hero .dash-stat-value {
+  font-size: 32px;
+  color: var(--accent);
+}
+
+.dash-card.m-section-card .dash-stat-label,
+.dash-card.m-section-card .dash-stat-hint {
+  color: var(--muted);
+}
+
+.dash-card.m-section-card .dash-stat--ok .dash-stat-value { color: var(--accent); }
+.dash-card.m-section-card .dash-stat--warn .dash-stat-value { color: var(--warn); }
+.dash-card.m-section-card .dash-stat--bad .dash-stat-value { color: var(--danger); }
+
+/* ── Адаптив десктопа ─────────────────────────────────────── */
+
+@media (max-width: 980px) {
+  .dash-stats--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-counters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1100px) {
+  .dash-server-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dash-online { grid-column: 1 / -1; }
+}
+
+/* ── Мобильный шелл: performance сверху, отдельный широкий онлайн ниже. */
+.dash-card.m-section-card .dash-server-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dash-card.m-section-card .dash-server-performance {
+  order: -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.dash-card.m-section-card .dash-performance {
+  grid-row: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: var(--space-3) var(--space-2);
+}
+
+.dash-card.m-section-card .dash-performance + .dash-performance {
+  border-left: 1px solid var(--hairline);
+}
+
+.dash-card.m-section-card .dash-performance-values { gap: var(--space-1); }
+.dash-card.m-section-card .dash-performance-cell .dash-stat-value { font-size: 18px; }
+.dash-card.m-section-card .dash-performance-cell small { font-size: var(--fs-micro); }
+
+.dash-card.m-section-card .dash-online {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.4fr);
+  column-gap: var(--space-4);
+  padding: var(--space-4) var(--space-3);
+}
+
+.dash-card.m-section-card .dash-online-main {
+  grid-row: 1;
+  align-items: center;
+  text-align: center;
+}
+
+.dash-card.m-section-card .dash-online-main .dash-stat-label { order: -1; }
+
+.dash-card.m-section-card .dash-online-kpis {
+  grid-column: 1;
+  justify-content: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.dash-card.m-section-card .dash-online-players {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  align-self: stretch;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--hairline);
+}
+
+.dash-card.m-section-card .dash-online-players .dash-stat-hint { grid-column: 1 / -1; }
+
+.dash-card.m-section-card .dash-stats--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.dash-card.m-section-card .dash-counters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 360px) {
+  /* Три периода должны оставаться числами, а не переноситься по цифрам. */
+  .dash-card.m-section-card .dash-performance-cell .dash-stat-value {
+    font-size: 14px;
+  }
+
+  .dash-card.m-section-card .dash-counters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dash-card.m-section-card .dash-row {
+  flex-wrap: wrap;
+}
+
+.dash-card.m-section-card .dash-row-value {
+  max-width: 100%;
+}
+
+/* Бэкап: статус отдельно от длинных даты/размера/ошибки. */
+.dash-row.dash-row--backup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+}
+
+.dash-row--backup > .dash-pill { justify-self: end; }
+.dash-backup-detail {
+  grid-column: 1 / -1;
+  color: var(--kit-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

@@ -25,7 +25,7 @@ const LogsView = lazy(() => import("../views/LogsView").then(({ LogsView }) => (
 const ExternalModsView = lazy(() => import("../views/ExternalModsView").then(({ ExternalModsView }) => ({ default: ExternalModsView })));
 import { IconArrowLeft, IconClose, IconLogout } from "../ui/icons";
 import { McText } from "../ui/McText";
-import { NAV, NAV_GROUPS, isNavTab, type NavTab } from "../ui/navConfig";
+import { NAV, NAV_GROUPS, isNavTab, navItem, type NavTab } from "../ui/navConfig";
 import { switchViewHref } from "../app/viewMode";
 import { useDialogFocus } from "../ui/useDialogFocus";
 
@@ -147,6 +147,31 @@ function Shell() {
     writeMobileLocation("builds", buildId, true);
   }
 
+  // Переход по маршруту админки из обзора (карточки и строки дашборда):
+  // маршрут десктопного вида переводится во вкладку мобильного шелла,
+  // query-параметры экрана (фильтры аккаунтов, тип журнала) сохраняются.
+  function navigateTo(to: string) {
+    const url = new URL(to, window.location.origin);
+    const segments = url.pathname.split("/").filter(Boolean);
+    const section = segments[0] ?? "overview";
+    if (section === "builds" && segments[1] && /^\d+$/.test(segments[1])) {
+      openBuild(Number(segments[1]));
+      return;
+    }
+    const tab: MobileTab = section === "events" ? "logs" : navItem(section).tab;
+    setActiveTab(tab);
+    setSelectedBuildId(null);
+    setDrawerOpen(false);
+    const params = new URLSearchParams(url.search);
+    if (tab !== "overview") params.set("tab", tab);
+    const query = params.toString();
+    window.history.pushState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }
+
   function closeBuild() {
     setSelectedBuildId(null);
     // Если текущая запись создана openBuild — уходим назад по истории, а не
@@ -247,7 +272,7 @@ function Shell() {
 
       <main className="m-content">
         <Suspense fallback={<div className="login-wrap muted"><span className="spinner" />Загрузка раздела…</div>}>
-        {activeTab === "overview" && <MobileOverview onOpenTab={openTab} onOpenBuild={openBuild} />}
+        {activeTab === "overview" && <MobileOverview onNavigate={navigateTo} />}
         {activeTab === "builds" && selectedBuildId == null && <MobileBuilds onOpenBuild={openBuild} />}
         {activeTab === "builds" && selectedBuildId != null && (
           <MobileBuildDetail
