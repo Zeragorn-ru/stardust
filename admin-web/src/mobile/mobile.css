@@ -2145,13 +2145,22 @@
 
 /* --- Пульт релизов лаунчера на мобильном --- */
 
-/* Плиты каналов — в столбец, тег раздачи чуть крупнее базового. */
-.m-screen-seasons .chan-board {
-    grid-template-columns: 1fr;
-    gap: var(--space-3);
+/* Строки каналов: в первой строке имя и тег, описание — под ними.
+   Карточка одна, общая зелёная полоса слева остаётся. */
+.m-screen-seasons .chan-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) 10px;
+    padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+}
+
+.m-screen-seasons .chan-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
 }
 
 .m-screen-seasons .chan-tag {
+    grid-column: 2;
+    grid-row: 1;
     font-size: var(--fs-xl);
 }
 

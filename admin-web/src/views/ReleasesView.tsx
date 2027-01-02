@@ -376,12 +376,20 @@ export function ReleasesView() {
     return Date.now() - published < FRESH_RELEASE_SECS * 1000 ? newest.tag : null;
   })();
 
-  function renderChannelTile(channel: LauncherChannel | null, kind: "beta" | "stable") {
+  function renderChannelRow(channel: LauncherChannel | null, kind: "beta" | "stable") {
     const displayName = `launcher-${kind}`;
     const task = setLatestStatus && retargeting?.channel === kind ? setLatestStatus : null;
+    const description = kind === "beta" ? "обновляется автоматически" : "текущая стабильная версия";
+    const updated = channel?.updatedAt
+      ? `обновлён ${formatDateTime(channel.updatedAt, { day: "2-digit", month: "2-digit" })}`
+      : null;
     return (
-      <div className={`chan-tile chan-tile--${kind}`}>
+      <div className="chan-row">
         <span className="chan-name">{displayName}</span>
+        <span className="chan-meta">
+          {description}
+          {updated ? ` · ${updated}` : null}
+        </span>
         {channel == null ? (
           <span className="chan-tag chan-tag--placeholder">…</span>
         ) : channel.tag == null ? (
@@ -389,7 +397,6 @@ export function ReleasesView() {
         ) : (
           <span className="chan-tag">{channel.tag}</span>
         )}
-        {channel?.updatedAt && <span className="chan-meta">обновлён {formatDateTime(channel.updatedAt, { day: "2-digit", month: "2-digit" })}</span>}
         {task && task.state === "running" && (
           <span className="chan-task">
             <IconSync size={14} className="spin" />
@@ -497,8 +504,8 @@ export function ReleasesView() {
           </div>
         ) : (
           <div className="chan-board">
-            {renderChannelTile(betaChannel, "beta")}
-            {renderChannelTile(stableChannel, "stable")}
+            {renderChannelRow(betaChannel, "beta")}
+            {renderChannelRow(stableChannel, "stable")}
           </div>
         )}
 
