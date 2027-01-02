@@ -19,7 +19,8 @@
   ],
   "client": [
     "ClientLevelMixin",
-    "CreeperRendererMixin"
+    "CreeperRendererMixin",
+    "TextInputManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
