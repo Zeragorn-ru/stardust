@@ -4911,7 +4911,7 @@ async fn fetch_release_asset(state: &Shared, url: &str, what: &str) -> Result<Ve
 /// 1) проверка релиза по тегу;
 /// 2) скачивание и валидация latest.json (все три семейства:
 ///    darwin/linux/windows);
-/// 3) снятие pre-release метки;
+/// 3) снятие pre-release метки и назначение latest на GitHub;
 /// 4) публикация latest.json в алиас launcher-stable.
 async fn do_promote_release(state: &Shared, tag: &str) -> Result<(), String> {
     update_promote_status(state, |s| s.phase = "Проверка релиза".to_string()).await;
@@ -4984,7 +4984,8 @@ async fn do_promote_release(state: &Shared, tag: &str) -> Result<(), String> {
         }
     }
 
-    // 4. Снятие pre-release метки.
+    // 4. Снятие pre-release метки и явное назначение latest: само по себе
+    // prerelease=false не гарантирует отметку Latest на GitHub.
     update_promote_status(state, |s| s.phase = "Снятие pre-release метки".to_string()).await;
     let release_id = release
         .id
@@ -4996,7 +4997,7 @@ async fn do_promote_release(state: &Shared, tag: &str) -> Result<(), String> {
         &patch_url,
         &token,
         GH_ACCEPT_V3,
-        Some(serde_json::json!({ "prerelease": false })),
+        Some(serde_json::json!({ "prerelease": false, "make_latest": "true" })),
     )
     .await?;
     if !resp.status().is_success() {
@@ -5045,7 +5046,8 @@ async fn publish_latest_to_alias(
     )
     .await?;
     let alias_release: GitHubRelease = if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        // Создаём алиас (gh-style), ошибки статуса проверим ниже.
+        // Служебный алиас не должен забирать Latest у версии лаунчера.
+        // Ошибки статуса проверим ниже.
         let create_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases");
         let resp = github_api(
             state,
@@ -5056,6 +5058,7 @@ async fn publish_latest_to_alias(
             Some(serde_json::json!({
                 "tag_name": alias_tag,
                 "name": alias_title,
+                "make_latest": "false",
                 "notes": "Updater metadata alias for launcher releases."
             })),
         )

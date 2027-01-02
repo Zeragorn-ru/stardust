@@ -321,6 +321,7 @@ jobs:
           PY
           if ! gh release view launcher-beta >/dev/null 2>&1; then
             gh release create launcher-beta \
+              --latest=false \
               --title "StarDust Launcher (beta updater)" \
               --notes "Beta updater metadata alias for launcher releases."
           fi
