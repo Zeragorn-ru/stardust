@@ -123,6 +123,8 @@ export interface LauncherRelease {
   name: string | null;
   prerelease: boolean;
   publishedAt: string | null;
+  /** null — отметка GitHub Latest временно недоступна. Не канал апдейтера. */
+  githubLatest: boolean | null;
 }
 
 /** Канал апдейтера: какой тег сейчас раздаёт (GET /api/launcher/channels). */

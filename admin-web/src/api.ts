@@ -943,6 +943,11 @@ export const api = {
     return request("POST", `/api/releases/${encodeURIComponent(tag)}/promote`);
   },
 
+  // Меняет только GitHub Latest, не latest.json каналов апдейтера.
+  setGithubLatest(tag: string): Promise<void> {
+    return request("POST", `/api/releases/${encodeURIComponent(tag)}/github-latest`);
+  },
+
   getPromoteStatus(): Promise<PromoteStatus> {
     return request("GET", "/api/releases/promote-status");
   },

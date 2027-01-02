@@ -4,8 +4,9 @@
 // Раньше этот пульт жил внутри SeasonsView («Сезоны» и «Релизы лаунчера»
 // в одном экране) — теперь разделы независимы: сезоны ничего не знают
 // про версии лаунчера, а релизы — про статистику игроков.
-// Все операции — фоновые задачи на сервере: подтверждение -> POST ->
+// Продвижение и смена каналов — фоновые задачи: подтверждение -> POST ->
 // опрос статуса с живой фазой (как деплой мода в BuildDetail).
+// GitHub Latest меняется отдельным синхронным запросом без опроса статуса.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
@@ -72,6 +73,7 @@ export function ReleasesView() {
   const [buildRunsError, setBuildRunsError] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [githubLatestTag, setGithubLatestTag] = useState<string | null>(null);
 
   // ── Перевод релиза в стабильный ──
   const [promotingTag, setPromotingTag] = useState<string | null>(null);
@@ -327,13 +329,33 @@ export function ReleasesView() {
     }, POLL_INTERVAL_MS);
   }
 
+  async function setGithubLatest(tag: string) {
+    const ok = await confirm({
+      title: `Назначить ${tag} GitHub Latest?`,
+      body: "Отметка Latest на GitHub перейдёт на этот релиз. Каналы launcher-beta, launcher-stable и их latest.json не изменятся.",
+      confirmText: "Назначить GitHub Latest",
+    });
+    if (!ok) return;
+
+    setGithubLatestTag(tag);
+    try {
+      await api.setGithubLatest(tag);
+      toast.success(`${tag} назначен GitHub Latest`);
+      await loadReleases(false);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Не удалось назначить GitHub Latest");
+    } finally {
+      setGithubLatestTag(null);
+    }
+  }
+
   // Ручную перестановку latest убрали: каналы переводятся автоматически
   // (beta — на каждый новый тег, stable — шагом «В стабильный релиз»).
   const githubTokenMissing = settings != null && !settings.githubTokenSet;
 
   // Занятость канала: идёт перевод в стабильный или перестановка latest —
   // все канальные действия блокируются (как promotingTag у promote).
-  const channelBusy = promotingTag != null || retargeting != null;
+  const channelBusy = promotingTag != null || retargeting != null || githubLatestTag != null;
 
   const betaChannel = channels.find((c) => c.channel === "beta") ?? null;
   const stableChannel = channels.find((c) => c.channel === "stable") ?? null;
@@ -537,7 +559,15 @@ export function ReleasesView() {
           <p className="rel-empty">Релизов пока нет — первый тег vX.Y.Z опубликует pre-release автоматически</p>
         ) : (
           <div className="rel-list">
-            {releases.map((r) => (
+            {releases.map((r) => {
+              const latestLabel = githubLatestTag === r.tag
+                ? `Назначаем ${r.tag} GitHub Latest…`
+                : r.githubLatest === true
+                  ? `${r.tag} — текущий GitHub Latest`
+                  : r.githubLatest === false
+                    ? `Назначить ${r.tag} GitHub Latest`
+                    : `Статус GitHub Latest для ${r.tag} неизвестен. Назначить GitHub Latest`;
+              return (
               <div key={r.tag} className={`rel-row${freshTag === r.tag ? " rel-row--fresh" : ""}`}>
                 <div className="rel-main">
                   <strong className="rel-tag">{r.tag}</strong>
@@ -545,17 +575,35 @@ export function ReleasesView() {
                 </div>
                 <span className="rel-date">{formatDateTime(r.publishedAt ?? "", { day: "2-digit", month: "2-digit" })}</span>
                 <div className="rel-actions">
-                  {r.prerelease && (
+                  {r.prerelease ? (
                     <Button
-                      disabled={channelBusy}
+                      variant="secondary"
+                      disabled={channelBusy || githubTokenMissing}
                       onClick={() => void promoteRelease(r.tag)}
                     >
                       {promotingTag === r.tag ? "Переводим…" : "В стабильный релиз"}
                     </Button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={`rel-latest${r.githubLatest === true ? " rel-latest--active" : r.githubLatest == null ? " rel-latest--unknown" : ""}`}
+                      aria-label={latestLabel}
+                      title={latestLabel}
+                      aria-disabled={r.githubLatest === true || channelBusy || githubTokenMissing}
+                      aria-busy={githubLatestTag === r.tag}
+                      onClick={() => {
+                        if (r.githubLatest !== true && !channelBusy && !githubTokenMissing) {
+                          void setGithubLatest(r.tag);
+                        }
+                      }}
+                    >
+                      <span className="rel-latest-dot" aria-hidden="true" />
+                    </button>
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

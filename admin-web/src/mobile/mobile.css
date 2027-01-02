@@ -2155,10 +2155,9 @@
     font-size: var(--fs-xl);
 }
 
-/* CI-строка и строка релиза — в колонку, действия на всю ширину.
+/* CI — в колонку. Релизы сохраняют общий grid: дата и точка справа.
    Бейджи/пилюли не растягиваем: выравнивание по левому краю. */
-.m-screen-seasons .ci-row,
-.m-screen-seasons .rel-row {
+.m-screen-seasons .ci-row {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -2195,15 +2194,6 @@
 .m-screen-seasons .ci-leg {
     min-height: 32px;
     padding: 0 var(--space-3);
-}
-
-/* Действия релиза: кнопка перевода на всю ширину. */
-.m-screen-seasons .rel-actions {
-    justify-content: flex-start;
-}
-
-.m-screen-seasons .rel-actions .sd-button {
-    flex-basis: 100%;
 }
 
 /* Предупреждение о токене переносится на узком экране. */

@@ -596,6 +596,7 @@ async fn main() {
         .route("/api/releases", get(list_releases))
         .route("/api/launcher/channels", get(launcher_channels))
         .route("/api/releases/build-runs", get(build_runs))
+        .route("/api/releases/:tag/github-latest", post(set_github_latest))
         .route("/api/releases/:tag/promote", post(promote_release))
         .route("/api/releases/promote-status", get(promote_status))
         .route("/api/releases/:tag/set-latest", post(set_latest))
@@ -4141,6 +4142,8 @@ struct ReleaseDto {
     name: Option<String>,
     prerelease: bool,
     published_at: Option<String>,
+    /// None — GitHub Latest сейчас недоступен, не угадываем его по дате.
+    github_latest: Option<bool>,
 }
 
 /// Прогон workflow launcher-release по тегу — «собирается сейчас».
@@ -4497,9 +4500,14 @@ async fn list_releases(
         .await
         .map_err(|e| internal(format!("парсинг списка релизов: {e}")))?;
 
+    // Latest — отдельная отметка GitHub, она не связана с алиасами каналов.
+    // Сбой этого необязательного запроса не должен скрывать список релизов.
+    let latest_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+    let latest_tag = fetch_github_latest_tag(&state.http, &latest_url, Duration::from_secs(5)).await;
+
     let mut launcher_releases: Vec<GitHubRelease> = releases
         .into_iter()
-        .filter(|r| r.tag_name.starts_with('v'))
+        .filter(|r| tag_is_release(&r.tag_name) && !r.draft)
         .collect();
     // published_at DESC (пустые — в конец), затем берём 10.
     launcher_releases.sort_by(|a, b| {
@@ -4512,6 +4520,7 @@ async fn list_releases(
         launcher_releases
             .into_iter()
             .map(|r| ReleaseDto {
+                github_latest: latest_tag.as_ref().map(|tag| tag == &r.tag_name),
                 tag: r.tag_name,
                 name: r.name,
                 prerelease: r.prerelease,
@@ -4519,6 +4528,146 @@ async fn list_releases(
             })
             .collect(),
     ))
+}
+
+/// Ограничиваем и ожидание заголовков, и чтение JSON: Latest необязателен.
+async fn fetch_github_latest_tag(
+    http: &reqwest::Client,
+    url: &str,
+    timeout: Duration,
+) -> Option<String> {
+    tokio::time::timeout(timeout, async {
+        match http.get(url).header("Accept", GH_ACCEPT_V3).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                resp.json::<GitHubRelease>().await.ok().map(|r| r.tag_name)
+            }
+            Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => Some(String::new()),
+            _ => None,
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Проверяем и запрос, и ответ GitHub: служебные алиасы, черновики и
+/// pre-release нельзя назначать Latest. Возвращаем id только после проверок.
+fn github_latest_release_id(tag: &str, release: &GitHubRelease) -> Result<i64, String> {
+    if !tag_is_release(tag) || release.tag_name != tag {
+        return Err("Тег не является релизом лаунчера".to_string());
+    }
+    if release.draft || release.prerelease {
+        return Err(
+            "GitHub Latest можно назначить только опубликованному стабильному релизу".to_string(),
+        );
+    }
+    release
+        .id
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "GitHub не вернул id релиза".to_string())
+}
+
+/// Только отметка GitHub Latest: ни ассеты, ни алиасы каналов не меняются.
+async fn set_github_latest(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(tag): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    require_admin(&state, &headers).await?;
+    if !tag_is_release(&tag) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Тег не является релизом лаунчера",
+        ));
+    }
+
+    // Держим guard до конца HTTP-запроса: отмена запроса тоже освобождает
+    // mutex, не оставляя вечный флаг занятости. С promote не гоняемся.
+    let running = state
+        .release_task_running
+        .try_lock()
+        .map_err(|_| ApiError::new(StatusCode::CONFLICT, "Операция с релизами уже выполняется"))?;
+    if *running {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Операция с релизами уже выполняется",
+        ));
+    }
+
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        set_github_latest_inner(&state, &tag),
+    )
+    .await
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "Превышено время назначения GitHub Latest. Проверьте отметку на GitHub перед повтором",
+        )
+    });
+    drop(running);
+    result?
+}
+
+async fn set_github_latest_inner(state: &Shared, tag: &str) -> Result<StatusCode, ApiError> {
+    let token = state
+        .store
+        .get_setting(SETTING_GITHUB_TOKEN)
+        .await
+        .map_err(internal)?
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "GitHub токен не задан в настройках",
+            )
+        })?;
+    let url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{tag}");
+    let resp = github_api(
+        state,
+        reqwest::Method::GET,
+        &url,
+        &token,
+        GH_ACCEPT_V3,
+        None,
+    )
+    .await
+    .map_err(internal)?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("Релиз {tag} не найден на GitHub"),
+        ));
+    }
+    if !resp.status().is_success() {
+        return Err(internal(format!(
+            "получение релиза: HTTP {} (проверьте GitHub токен)",
+            resp.status()
+        )));
+    }
+    let release: GitHubRelease = resp.json().await.map_err(internal)?;
+    let id = github_latest_release_id(tag, &release)
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e))?;
+    let url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/{id}");
+    let resp = github_api(
+        state,
+        reqwest::Method::PATCH,
+        &url,
+        &token,
+        GH_ACCEPT_V3,
+        Some(serde_json::json!({ "make_latest": "true" })),
+    )
+    .await
+    .map_err(internal)?;
+    if !resp.status().is_success() {
+        return Err(internal(format!(
+            "назначение GitHub Latest: HTTP {} (проверьте права токена)",
+            resp.status()
+        )));
+    }
+    tracing::info!("github-latest: {tag} назначен Latest");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /api/releases/promote-status` — статус продвижения.
@@ -5227,6 +5376,8 @@ struct GitHubRelease {
     name: Option<String>,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    draft: bool,
     /// ISO-строка от GitHub (published_at уже в RFC 3339).
     #[serde(default)]
     published_at: Option<String>,
@@ -8879,6 +9030,70 @@ mod tests {
         // молча получить NeoForge-артефакт.
         let assets = vec![asset("stardust-mod-0.4.9.jar")];
         assert!(find_mod_jar(&assets, true).is_none());
+    }
+
+    #[tokio::test]
+    async fn github_latest_timeout_covers_headers_and_json_body() {
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for send_headers in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/latest", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                socket.read(&mut request).await.unwrap();
+                if send_headers {
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{\"tag_name\":")
+                        .await
+                        .unwrap();
+                }
+                std::future::pending::<()>().await;
+            });
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let result = tokio::time::timeout(
+                Duration::from_secs(2),
+                super::fetch_github_latest_tag(&client, &url, Duration::from_millis(50)),
+            )
+            .await;
+            server.abort();
+            assert_eq!(result.expect("Latest не должен блокировать список"), None);
+        }
+    }
+
+    #[test]
+    fn github_latest_accepts_only_matching_stable_launcher_release() {
+        let release = |tag: &str, draft: bool, prerelease: bool, id: Option<i64>| {
+            serde_json::from_value::<super::GitHubRelease>(serde_json::json!({
+                "id": id, "tag_name": tag, "draft": draft, "prerelease": prerelease,
+            }))
+            .unwrap()
+        };
+        for tag in ["v1.2.3", "v1.2.3-fix1"] {
+            let stable = release(tag, false, false, Some(42));
+            assert_eq!(super::github_latest_release_id(tag, &stable).unwrap(), 42);
+        }
+        for (tag, draft, prerelease, id) in [
+            ("launcher-stable", false, false, Some(42)),
+            ("launcher-beta", false, false, Some(42)),
+            ("mod-v1.2.3", false, false, Some(42)),
+            ("v1.2.3/../latest", false, false, Some(42)),
+            ("v1.2.3", true, false, Some(42)),
+            ("v1.2.3", false, true, Some(42)),
+            ("v1.2.3", false, false, None),
+            ("v1.2.3", false, false, Some(0)),
+        ] {
+            assert!(
+                super::github_latest_release_id(tag, &release(tag, draft, prerelease, id)).is_err()
+            );
+        }
+        assert!(super::github_latest_release_id(
+            "v1.2.3",
+            &release("v1.2.4", false, false, Some(42))
+        )
+        .is_err());
     }
 
     #[test]

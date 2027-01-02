@@ -6386,7 +6386,7 @@ input[type="radio"] {
 
 .rel-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--space-3) var(--space-4);
     padding: var(--space-3) var(--space-4);
@@ -6405,8 +6405,13 @@ input[type="radio"] {
 .rel-main {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
     min-width: 0;
+}
+
+.rel-main .rel-tag {
+    overflow-wrap: anywhere;
 }
 
 .rel-tag {
@@ -6419,12 +6424,71 @@ input[type="radio"] {
 }
 
 .rel-actions {
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    flex-wrap: wrap;
     gap: var(--space-2);
+}
+
+/* Маленькая точка, но полноценная область нажатия и клавиатурный фокус.
+   aria-disabled сохраняет доступ к подсказке у текущего Latest. */
+.rel-latest {
+    width: var(--touch-h);
+    min-width: var(--touch-h);
+    height: var(--touch-h);
+    min-height: var(--touch-h);
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+}
+
+.rel-latest:focus-visible {
+    outline: 2px solid var(--ok);
+    outline-offset: 2px;
+    box-shadow: var(--ring);
+}
+
+.rel-latest[aria-disabled="true"] {
+    cursor: default;
+}
+
+.rel-latest[aria-disabled="true"]:is(:hover, :active) {
+    background: transparent;
+    border-color: transparent;
+    transform: none;
+}
+
+.rel-latest-dot {
+    width: var(--space-3);
+    height: var(--space-3);
+    border: 2px solid var(--ok);
+    border-radius: var(--radius-pill);
+}
+
+.rel-latest--active .rel-latest-dot {
+    background: var(--ok);
+}
+
+/* Неизвестный статус отличается от подтверждённого «не Latest». */
+.rel-latest--unknown .rel-latest-dot {
+    border-style: dashed;
+}
+
+@media (max-width: 640px) {
+    .rel-row {
+        gap: var(--space-2);
+        padding: var(--space-3);
+    }
+
+    .rel-row:has(.rel-actions .sd-button) .rel-actions {
+        grid-column: 1 / -1;
+    }
+
+    .rel-row:has(.rel-actions .sd-button) .rel-actions .sd-button {
+        width: 100%;
+        white-space: normal;
+        line-height: 1.3;
+    }
 }
 
 /* Инлайн-глиф Mojangles наследует цвет текста или бейджа. */
